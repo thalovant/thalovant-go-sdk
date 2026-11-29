@@ -757,10 +757,12 @@ func (s *HubSession) call(ctx context.Context, operation func(HubSessionClient) 
 	}
 	s.markUp(client)
 	err = operation(client)
-	// A remote refusal proves a live, authenticated session, and a call the
-	// caller withdrew (its context ended) says nothing about the link unless
-	// the link went down with it.
-	if err != nil && !errors.Is(err, ErrRuntime) && (ctx.Err() == nil || !Alive(client)) {
+	// A remote refusal, or an ask the hub finished with nothing to say, proves
+	// a live, authenticated session, and a call the caller withdrew (its
+	// context ended) says nothing about the link unless the link went down
+	// with it.
+	answered := errors.Is(err, ErrRuntime) || errors.Is(err, ErrNoReply)
+	if err != nil && !answered && (ctx.Err() == nil || !Alive(client)) {
 		err = errors.Join(err, s.drop(ctx))
 	}
 	return err

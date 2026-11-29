@@ -20,6 +20,13 @@ var (
 	ErrAPI        = errors.New("thalovant api error")
 	ErrProtocol   = errors.New("thalovant unsupported protocol")
 
+	// ErrNoReply reports that the hub finished an ask or a query and spoke
+	// nothing, with no refusal and no unmatched intent: "stop", or a command
+	// that only acts, ends this way. It is a kind of ErrTimeout, so
+	// errors.Is(err, ErrTimeout) holds too; a hub that never said it finished
+	// is a plain ErrTimeout. A HubSession keeps its link on it.
+	ErrNoReply = fmt.Errorf("%w: hub finished without a speak reply", ErrTimeout)
+
 	// ErrDeviceAccessDenied reports that the browser device sign-in request
 	// was denied by the user.
 	ErrDeviceAccessDenied = errors.New("thalovant device sign-in denied")

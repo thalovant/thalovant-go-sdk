@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.17.4 — Unreleased
+
+An ask the hub finishes without speaking, which is how "stop" ends, can be told from a hub that did not answer. Ports thalovant-python-sdk 0.14.1 (its `docs/no-reply-porting.md` is the brief).
+
+- `ErrNoReply` (new): returned by `Ask`, `AskWithOptions` and `Query` when the hub said the turn was over (`ovos.utterance.handled`, or `hive.query.complete` for a query) with no speech, no refusal and no unmatched intent. It is a kind of `ErrTimeout`, so `errors.Is(err, thalovant.ErrTimeout)` keeps matching.
+- `HubSession` keeps its link on it. Before, every such ask closed the hub connection and built another, and whatever the hub sent in between was lost.
+- An ask whose deadline passes after the hub marked it handled, while late speech is still awaited (`EmptyReplyWait`, 5 s by default), is `ErrNoReply` too, and still matches `context.DeadlineExceeded`. A deadline with no such mark stays a plain `ErrTimeout`.
+- `Query`'s message for a completed query with nothing said now reads as `Ask`'s does: "thalovant timeout: hub finished without a speak reply".
+- Evidence: `no_reply_vectors_test.go` runs every case of the shared `no-reply-vectors.json`, part of the parity capability `refusal`.
+
 ## 0.17.2 — Unreleased
 
 Secrets no longer print. Found by installing 0.17.1 from the registry and printing a `CreateClientIdentity` result: `fmt.Sprintf("%v", result)` printed the access key and password, because the result's raw `Client` map holds `initial_identify`, and `%#v` of an `Identity` printed them because only `String` was defined. No exported signature changes.
