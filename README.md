@@ -89,6 +89,9 @@ These topics have no counterpart on the documentation page, so a short version s
 - **Hub refusals.** A refusal ends an ask at once instead of at its deadline. Use `errors.As`
   with `*thalovant.PolicyDeniedError` (`Code`, `Quota`, `Allowed`, `DeniedType`) and
   `*thalovant.UnansweredError` (`Said`); `errors.Is(err, thalovant.ErrTimeout)` covers a late hub.
+- **Nothing to say.** A hub that finishes a request without speaking, as it does for "stop", returns
+  `thalovant.ErrNoReply`. It is a kind of `ErrTimeout`, so check `errors.Is(err, thalovant.ErrNoReply)`
+  first. A `HubSession` keeps its link on it.
 - **Transport security.** `wss`, `https`, and `mqtt` perform the HiveMind v3 Noise handshake. The
   client key (`noise_key`) and pinned hub keys (`noise_pins.json`) live in `NoiseStateDir` when you
   set it; otherwise in the directory of the identity file the SDK read, or, for an identity that

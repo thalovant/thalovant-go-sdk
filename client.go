@@ -736,6 +736,9 @@ func (c *Client) AskWithOptions(ctx context.Context, text string, opts AskOption
 	var mediaBudget replyMediaBudget
 	var fragments []string
 	var hardFailure, softFailure *Event
+	// Whether the hub said the turn is over. The deadline ends the collection
+	// too, and that alone is a hub that never answered.
+	hubFinished := false
 	var settling *time.Timer
 	var settled <-chan time.Time
 	emptyStarted := false
@@ -770,10 +773,17 @@ func (c *Client) AskWithOptions(ctx context.Context, text string, opts AskOption
 			return Reply{}, failureError(*failure)
 		}
 		if len(fragments) == 0 {
-			if err := ctx.Err(); err != nil {
-				return Reply{}, fmt.Errorf("%w: %w", ErrTimeout, err)
+			deadline := ctx.Err()
+			switch {
+			case hubFinished && deadline != nil:
+				// The deadline passed while late speech was still awaited.
+				return Reply{}, fmt.Errorf("%w: %w", ErrNoReply, deadline)
+			case hubFinished:
+				return Reply{}, ErrNoReply
+			case deadline != nil:
+				return Reply{}, fmt.Errorf("%w: %w", ErrTimeout, deadline)
 			}
-			return Reply{}, fmt.Errorf("%w: hub finished without a speak reply", ErrTimeout)
+			return Reply{}, fmt.Errorf("%w: hub did not finish the turn", ErrTimeout)
 		}
 		sessionID := SessionIDFromContext(eventContext)
 		for _, event := range events {
@@ -819,6 +829,7 @@ func (c *Client) AskWithOptions(ctx context.Context, text string, opts AskOption
 				schedule(emptyWait)
 			}
 		case EventUtteranceHandled:
+			hubFinished = true
 			// The end of the turn is the one place a hub states what the
 			// conversation now is, and it keeps none of it for a named session.
 			// Both ids in one call: the id the request used, which a
@@ -990,7 +1001,10 @@ func (c *Client) Query(ctx context.Context, text string, opts QueryOptions) (Rep
 			return Reply{}, fmt.Errorf("%w: %s", ErrRuntime, failure.Name)
 		}
 		if len(fragments) == 0 {
-			return Reply{}, fmt.Errorf("%w: hub finished the query without a speak reply", ErrTimeout)
+			// finish runs only once accept saw a terminal frame, and the
+			// failures were returned above: the hub sent hive.query.complete.
+			// A deadline without one returns a plain ErrTimeout below.
+			return Reply{}, ErrNoReply
 		}
 		replySessionID := SessionIDFromContext(eventContext)
 		for _, event := range events {
