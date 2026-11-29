@@ -47,6 +47,28 @@ func loadNoReplyCases(t *testing.T, name string) []noReplyCase {
 	return vectors.Cases
 }
 
+// awaitSent waits for an ask or a query to be sent. A call that ends first, or
+// a send that never comes, fails the test instead of blocking the suite.
+func awaitSent[S, R any](t *testing.T, sent <-chan S, ended chan R) S {
+	t.Helper()
+	select {
+	case value := <-sent:
+		return value
+	case result := <-ended:
+		select {
+		case value := <-sent:
+			// Sent, and already over: hand the result back to the caller.
+			ended <- result
+			return value
+		default:
+			t.Fatalf("the call ended before it sent anything: %+v", result)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("nothing was sent")
+	}
+	panic("unreachable")
+}
+
 // runNoReplyCase sends one ask or query, delivers the case's events for it and
 // then leaves the hub silent.
 func runNoReplyCase(t *testing.T, vector noReplyCase, timeout time.Duration) (Reply, error) {
@@ -64,7 +86,7 @@ func runNoReplyCase(t *testing.T, vector noReplyCase, timeout time.Duration) (Re
 			reply, err := (&Client{Transport: transport}).Ask(context.Background(), "stop", RequestOptions{Timeout: timeout})
 			done <- outcome{reply, err}
 		}()
-		sent := <-transport.emitted
+		sent := awaitSent(t, transport.emitted, done)
 		for _, event := range vector.Events {
 			transport.streams.bus.publish(Event{Name: event.Type, Data: Data(event.Data), Context: sent.context})
 		}
@@ -75,7 +97,7 @@ func runNoReplyCase(t *testing.T, vector noReplyCase, timeout time.Duration) (Re
 			reply, err := (&Client{Transport: transport}).Query(context.Background(), "stop", QueryOptions{Timeout: timeout, QueryID: "owned"})
 			done <- outcome{reply, err}
 		}()
-		<-transport.sent
+		awaitSent(t, transport.sent, done)
 		for _, event := range vector.Events {
 			transport.streams.hive.publish(HiveMessage{MsgType: "query", Metadata: map[string]any{"query_id": "owned"}, Payload: map[string]any{"type": event.Type, "data": event.Data, "context": map[string]any{}}})
 		}
@@ -127,22 +149,36 @@ func TestAHandledTurnIsNoReplyWhicheverWindowEndsIt(t *testing.T) {
 		deadline       bool
 	}{
 		"the empty-reply window": {5 * time.Second, 20 * time.Millisecond, false},
-		"the deadline":           {100 * time.Millisecond, 5 * time.Second, true},
+		"the deadline":           {500 * time.Millisecond, 5 * time.Second, true},
 	} {
 		t.Run(name, func(t *testing.T) {
 			transport := newBlockedClientTransport()
 			transport.ready.Store(true)
-			errs := make(chan error, 1)
-			go func() {
-				_, err := (&Client{Transport: transport}).AskWithOptions(context.Background(), "stop", AskOptions{RequestOptions: RequestOptions{Timeout: window.timeout}, EmptyReplyWait: window.empty})
-				errs <- err
-			}()
-			sent := <-transport.emitted
-			transport.streams.bus.publish(Event{Name: EventUtteranceHandled, Context: sent.context})
+			client := &Client{Transport: transport}
+			ask := func() (chan error, emittedQuery) {
+				errs := make(chan error, 1)
+				go func() {
+					_, err := client.AskWithOptions(context.Background(), "stop", AskOptions{RequestOptions: RequestOptions{Timeout: window.timeout, SessionID: "kitchen"}, EmptyReplyWait: window.empty})
+					errs <- err
+				}()
+				return errs, awaitSent(t, transport.emitted, errs)
+			}
+			errs, sent := ask()
+			handled := Context(deepCopyMap(sent.context))
+			handled["session"] = map[string]any{"session_id": "kitchen", "converse_handlers": []any{"skill.timer"}}
+			transport.streams.bus.publish(Event{Name: EventUtteranceHandled, Context: handled})
 			err := <-errs
 			if !errors.Is(err, ErrNoReply) || !errors.Is(err, ErrTimeout) || errors.Is(err, context.DeadlineExceeded) != window.deadline {
 				t.Fatalf("deadline %v: %v", window.deadline, err)
 			}
+			// The link is kept after this error, so the next ask must carry
+			// what the handled turn said about the conversation.
+			errs, sent = ask()
+			session, _ := sent.context["session"].(map[string]any)
+			if handlers, _ := session["converse_handlers"].([]any); len(handlers) != 1 || handlers[0] != "skill.timer" {
+				t.Fatalf("the silent turn's conversation state was lost: %v", sent.context["session"])
+			}
+			<-errs
 		})
 	}
 }
@@ -166,7 +202,7 @@ func TestAHubSessionKeepsItsLinkOnNoReplyAndDropsItOnSilence(t *testing.T) {
 			_, err := session.Ask(context.Background(), "stop", AskOptions{RequestOptions: RequestOptions{Timeout: timeout}, EmptyReplyWait: 20 * time.Millisecond})
 			errs <- err
 		}()
-		sent := <-transport.emitted
+		sent := awaitSent(t, transport.emitted, errs)
 		if handled {
 			transport.streams.bus.publish(Event{Name: EventUtteranceHandled, Context: sent.context})
 		}
@@ -180,7 +216,7 @@ func TestAHubSessionKeepsItsLinkOnNoReplyAndDropsItOnSilence(t *testing.T) {
 	if !session.Held() || built != 1 || transport.disconnects.Load() != 0 {
 		t.Fatalf("a hub that answered lost its link: held %v, built %d, disconnects %d", session.Held(), built, transport.disconnects.Load())
 	}
-	if err := ask(50*time.Millisecond, false); !errors.Is(err, ErrTimeout) || errors.Is(err, ErrNoReply) {
+	if err := ask(500*time.Millisecond, false); !errors.Is(err, ErrTimeout) || errors.Is(err, ErrNoReply) {
 		t.Fatalf("want a plain timeout: %v", err)
 	}
 	if session.Held() || transport.disconnects.Load() != 1 {

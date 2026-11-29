@@ -301,12 +301,12 @@
         "errors.go": "603600f612f9f81f7eadc8008780ef91b3c1055a86600181761903cf8b200bdc",
         "session.go": "6a614b83fa79cf9949095a0388809806321beba38678e7f7da05fb1702e72dfa"
       },
-      "reason": "refusalBelongsToAsk() and failureError() in errors.go, used by AskWithOptions() in client.go, which counts asks, queries and fire-and-forget utterances inside the shared grace window -- recorded immediately before the publish and kept when the publish errors, since the transport can fail after the hub holds the frame. PolicyDeniedError carries Quota and UnansweredError is new, both still errors.Is ErrRuntime. Run against the shared refusal vectors, decoded as map[string]any so numbers arrive as float64, plus five end-to-end asks. No reply: AskWithOptions() and Query() return ErrNoReply (errors.go; wraps ErrTimeout) only when the hub marked the turn handled or the query complete with no speech and no failure; a deadline without that mark is a plain ErrTimeout, and HubSession (session.go) keeps its link on ErrNoReply. no_reply_vectors_test.go runs every case of no-reply-vectors.json over the bus and query transports.",
+      "reason": "refusalBelongsToAsk() and failureError() in errors.go, used by AskWithOptions() in client.go, which counts asks, queries and fire-and-forget utterances inside the shared grace window -- recorded immediately before the publish and kept when the publish errors, since the transport can fail after the hub holds the frame. PolicyDeniedError carries Quota and UnansweredError is new, both still errors.Is ErrRuntime. Run against the shared refusal vectors, decoded as map[string]any so numbers arrive as float64, plus five end-to-end asks. No reply: AskWithOptions() and Query() return ErrNoReply (errors.go; wraps ErrTimeout) only when the hub marked the turn handled or the query complete with no speech and no failure; a deadline without that mark is a plain ErrTimeout, and HubSession (session.go) keeps its link on ErrNoReply. The handled turn's conversation state is recorded before the error is returned. no_reply_vectors_test.go runs every case of no-reply-vectors.json over the bus and query transports.",
       "status": "required",
       "tests": {
-        "no_reply_vectors_test.go": "a17acbc6040d0c1a4011e6ba9b839cab2026eab800edf6538ff198473aa2824c",
+        "no_reply_vectors_test.go": "24482f4bad4901644fbf15a3f9bfeebe89dfbeeb22173a8643833ac64486ef7d",
         "refusal_vectors_test.go": "d48de1612af1146db75cd256854202185833346c077642a206a64b0f7e23b301",
-        "testdata/no-reply-vectors.json": "d6e62f5e84b523caf10e74003e82d9e99e284ddee047ebe06cd11de6852c0934",
+        "testdata/no-reply-vectors.json": "53f9c5e7cf23799acc13abe301175b9dfb8930de864f05827e2c3ff4dd2bb68d",
         "testdata/refusal-vectors.json": "6b0f4128f1cc9fd8a54944410ce93c6515bac6cde9257284e313a4fea825bfcb"
       },
       "vectors": {
@@ -379,7 +379,7 @@
     "8687c8429e2827ce098a22bfcdeee6545b8bfdf4a18d2ff4c1371eeb477b487c",
     "45c675d3175249f07bc73589f88f049c8dbec34f0064515c8b176d5ef03c89fd",
     "5a17762611ba15c973d9561fafae4136ee77dbde90be8997a190074164965975",
-    "e757f99ad11ec192bb699dbdd0a59cf882b9f5446fefb41341410481038063dd"
+    "e1c20e173380b840e8f581b8d0e0abe001587e657086021020889de30d8edb5f"
   ],
   "schema_version": 1
 }
