@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.17.5
+
+Security: the WebSocket client masked its frames with a key from a non-cryptographic generator (GO-2026-6278, GHSA-w67g-5rqw-f597, in gorilla/websocket v1.5.3). gorilla/websocket moves to `v1.5.4-0.20240701034025-d67f41855da4`, upstream's fix commit "Use crypto/rand for mask key": no tagged gorilla release contains it yet (v1.5.3 is the latest tag). No SDK API changes.
+
 ## 0.17.4 — Unreleased
 
 An ask the hub finishes without speaking, which is how "stop" ends, can be told from a hub that did not answer. Ports thalovant-python-sdk 0.14.1 (its `docs/no-reply-porting.md` is the brief).
