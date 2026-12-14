@@ -1,3 +1,11 @@
+## 2026-12-14 — CodeRabbit review of PR 106: value-form `APIError` and an object `detail`'s own echo
+
+Changed: `errors.go` `APIError.Format` now has a value receiver; `withoutEchoedInputs` writes `[omitted]` for the `input` and `ctx` of an object `detail` itself. Why: CodeRabbit showed `%#v` and `%d` of an `APIError` value (and of a struct holding one) still walked the fields to `Problem`, and an object `detail` that is one validation entry kept its echo in `json.Marshal`. Trade-off: `%#v` of a nil `*APIError` is now `<nil>` (fmt answers a nil pointer whose method has a value receiver); `(*APIError)(nil).GoString()` still returns `(*thalovant.APIError)(nil)`. Tests: `api_error_privacy_test.go` (four value and field forms, nil under four verbs, the object-detail case), `api_error_vectors_test.go` (nil `%#v`). `contracts/sdk-parity.json` carries the new hashes of `errors.go` and both test files.
+
+Verification: `gofmt -l .` empty; `go vet ./...` clean; `go test -p 4 ./...` passed (113 s). Not verified against a live API.
+
+Transparency Report: AI model Claude Opus 5.5. Actions: checked both CodeRabbit findings against the code, changed the receiver and the object-detail scrub, added the tests, refreshed the parity hashes and these notes. Oversight: none yet; PR review pending.
+
 ## 2026-12-14 — Parity audit; `*APIError` prints no echoed words; `GetProfile` (0.17.7)
 
 Audited this SDK against the Python reference (`origin/main` `2d5a1bc`, digest `e1c20e173380`), the Rust SDK (`40ef4fa`) and thalovant-api (`8b37b8c`). The local clone was at 0.10.4 (2026-09-21) and GitHub at 0.17.6, so the clone was the gap. `check-sdk-parity.py --consumer thalovant-go-sdk` verified every capability with nothing planned. The workspace report is `SmartGic/audit/SDK_PARITY_2026-12-14.md`.

@@ -4,9 +4,9 @@
 
 An API error no longer prints what a 422 echoed back from the request. Found by the parity audit of 2026-12-14 (Python digest `e1c20e173380`). `%v`, `%+v`, `%s`, `%q` and `%#v` were already clean, but `fmt.Sprintf("%d", err)` and `%x` walked `*APIError`'s fields. So did printing an `APIError` value, `json.Marshal(err)`, and `log/slog`'s JSON handler for an error nested in a struct, map or slice. All of them wrote `Problem`, whose validation entries carry a person's words in `input` and `ctx`. No exported signature changes.
 
-- `*APIError` implements `Format`: every verb prints the line `Error()` prints, and `%#v` prints `GoString`. `%v` of a nil `*APIError` is `<nil>`, as before.
+- `APIError` implements `Format` (a value receiver, so an `APIError` value and a value field of another struct are covered too): every verb prints the line `Error()` prints, and `%#v` prints `GoString`. A nil `*APIError` prints `<nil>` under every verb; `%#v` of one printed `(*thalovant.APIError)(nil)` before, which `GoString` still returns when called directly.
 - `APIError` (the value) implements `String`, so a value prints the same line.
-- `APIError` implements `MarshalJSON`: the field names `encoding/json` always used, with each validation error's `input` and `ctx` (in a `detail` or `errors` list, and inside an object `detail`) written as `[omitted]`. `Problem` itself keeps the whole body. The shared `api-error-vectors.json` require it, and scrubbing it there starts in the Python reference.
+- `APIError` implements `MarshalJSON`: the field names `encoding/json` always used, with each validation error's `input` and `ctx` (in a `detail` or `errors` list, inside an object `detail`, and on that object itself when it is one validation entry) written as `[omitted]`. `Problem` itself keeps the whole body. The shared `api-error-vectors.json` require it, and scrubbing it there starts in the Python reference.
 - `ControlPlane.GetProfile(ctx)` (new): `GET /v1/users/profile`. Returns the account inside the API's `data` (`id`, `email`, `display_name`, `role`, `plan`, `scopes` ...), or the whole answer when there is no `data` object. This is the Python reference's `get_profile()`.
 - Evidence: `api_error_privacy_test.go`.
 

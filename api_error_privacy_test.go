@@ -76,6 +76,10 @@ func TestAPIErrorNeverPrintsWhatTheBodyEchoed(t *testing.T) {
 		"value %+v":   fmt.Sprintf("%+v", *apiErr),
 		"value %s":    fmt.Sprintf("%s", *apiErr),
 		"wrapped %d":  fmt.Sprintf("%d", &DeviceLoginDeniedError{APIError: apiErr}),
+		"value %#v":   fmt.Sprintf("%#v", *apiErr),
+		"value %d":    fmt.Sprintf("%d", *apiErr),
+		"field %#v":   fmt.Sprintf("%#v", struct{ Err APIError }{*apiErr}),
+		"field %d":    fmt.Sprintf("%d", struct{ Err APIError }{*apiErr}),
 		"Sprint":      fmt.Sprint(err),
 	}
 	for form, text := range printed {
@@ -129,8 +133,41 @@ func TestAPIErrorWithoutAProblemEncodesAsBefore(t *testing.T) {
 	if string(encoded) != want {
 		t.Errorf("json = %s, want %s", encoded, want)
 	}
-	if printed := fmt.Sprintf("%v", (*APIError)(nil)); printed != "<nil>" {
-		t.Errorf("%%v of a nil *APIError = %q", printed)
+	for _, verb := range []string{"%v", "%#v", "%d", "%s"} {
+		if printed := fmt.Sprintf(verb, (*APIError)(nil)); printed != "<nil>" {
+			t.Errorf("%s of a nil *APIError = %q", verb, printed)
+		}
+	}
+	if printed := (*APIError)(nil).GoString(); printed != "(*thalovant.APIError)(nil)" {
+		t.Errorf("GoString of a nil *APIError = %q", printed)
+	}
+	if printed := fmt.Sprintf("%d", &DeviceLoginDeniedError{}); strings.Contains(printed, "PANIC") {
+		t.Errorf("a wrapper around a nil *APIError: %q", printed)
+	}
+}
+
+func TestWithoutEchoedInputsOmitsAnObjectDetailsOwnInput(t *testing.T) {
+	problem := map[string]any{
+		"detail": map[string]any{
+			"type":  "value_error",
+			"loc":   []any{"body", "name"},
+			"input": "Zoé Bérubé",
+			"ctx":   map[string]any{"error": "Zoé Bérubé is too long"},
+		},
+	}
+	encoded, err := json.Marshal(APIError{StatusCode: 422, Problem: problem})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(encoded), "Zoé") || !strings.Contains(string(encoded), echoOmitted) {
+		t.Errorf("json kept the object detail's own input or ctx: %s", encoded)
+	}
+	if !strings.Contains(string(encoded), `"value_error"`) {
+		t.Errorf("json lost the detail's other members: %s", encoded)
+	}
+	detail := problem["detail"].(map[string]any)
+	if detail["input"] != "Zoé Bérubé" || detail["ctx"].(map[string]any)["error"] == echoOmitted {
+		t.Error("withoutEchoedInputs changed the caller's map")
 	}
 }
 

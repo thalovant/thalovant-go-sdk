@@ -520,11 +520,13 @@ func (e *APIError) GoString() string {
 // GoString), so no verb prints Problem. Without it %d and %x walked the
 // struct's fields, Problem among them, and printed what a validation error
 // echoed back from the request: a person's words sent in a name or a text.
-func (e *APIError) Format(state fmt.State, verb rune) {
-	if e == nil {
-		writeRedacted(state, verb, "<nil>", "(*thalovant.APIError)(nil)")
-		return
-	}
+//
+// It has a value receiver so that an APIError held as a value, or a value
+// field of another struct, is covered too: a pointer-receiver Format is not
+// in a value's method set, and fmt then walked the fields for %#v and %d. A
+// nil *APIError prints "<nil>" under every verb, %#v included: fmt answers a
+// nil pointer itself.
+func (e APIError) Format(state fmt.State, verb rune) {
 	writeRedacted(state, verb, e.Error(), e.GoString())
 }
 
@@ -535,8 +537,9 @@ func (e APIError) String() string { return e.Error() }
 
 // MarshalJSON encodes the error with the field names encoding/json always
 // used, and Problem without what the body echoed back from the request: each
-// validation error's "input" and "ctx" (in a "detail" or "errors" list, and in
-// a "detail" that is itself an object) is written as "[omitted]". A logger that
+// validation error's "input" and "ctx" (in a "detail" or "errors" list, in
+// a "detail" that is itself an object, and that object's own) is written as
+// "[omitted]". A logger that
 // encodes an error with encoding/json, as log/slog's JSON handler does for an
 // APIError nested in a struct, a map or a slice, therefore never writes a
 // person's words. Problem itself keeps the body whole: read it there.
@@ -552,8 +555,8 @@ const echoOmitted = "[omitted]"
 
 // withoutEchoedInputs copies problem with every validation error's "input" and
 // "ctx" replaced by echoOmitted, in the entries of a "detail" list (FastAPI's
-// own shape) and of an "errors" list (the API's Problem+JSON), and inside a
-// "detail" that is itself an object. A validation error's input is the
+// own shape) and of an "errors" list (the API's Problem+JSON), and inside and
+// on a "detail" that is itself an object. A validation error's input is the
 // request as sent, under any key and in any shape, and its ctx can repeat it
 // (a value_error's ctx.error is the validator's own sentence), so no key-name
 // filter could recognise either. Every other member is the same value; the
@@ -588,7 +591,16 @@ func withoutEchoedInputs(problem map[string]any) map[string]any {
 			copied[key] = entries
 		case map[string]any:
 			if key == "detail" {
-				copied[key] = withoutEchoedInputs(member)
+				// A "detail" object can be one validation entry itself
+				// (an API handler raising a single FastAPI error), so its
+				// own input and ctx are omitted as well as its lists'.
+				clean := withoutEchoedInputs(member)
+				for _, name := range []string{"input", "ctx"} {
+					if _, ok := clean[name]; ok {
+						clean[name] = echoOmitted
+					}
+				}
+				copied[key] = clean
 			}
 		}
 	}
