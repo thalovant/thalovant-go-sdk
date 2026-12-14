@@ -496,7 +496,7 @@ nothing was sent.
 ### Errors
 
 Refusals are `*APIError`s, and the `IntercomCode*` constants name each problem code. Problems are
-`application/problem+json`: read `Code`, then `Problem["message"]` (or `ProblemDetail`).
+`application/problem+json`: read `Code`, then `ProblemDetail` (the body's `detail`, else its `message`) or `Problem["message"]`.
 `errors.Is` reaches:
 
 | Sentinel | When |

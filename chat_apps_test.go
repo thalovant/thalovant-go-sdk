@@ -774,7 +774,11 @@ func TestProblemFieldNamesFollowTheCodeRules(t *testing.T) {
 		{"top level", map[string]any{"fields": []any{"a", "b"}}, []string{"a", "b"}},
 		{"top level wins over the envelope", map[string]any{"fields": []any{"outer"}, "detail": map[string]any{"fields": []any{"inner"}}}, []string{"outer"}},
 		{"the envelope when the top has none", map[string]any{"detail": map[string]any{"fields": []any{"inner"}}}, []string{"inner"}},
-		{"the envelope when the top has no strings", map[string]any{"fields": []any{1.0}, "detail": map[string]any{"fields": []any{"inner"}}}, []string{"inner"}},
+		// Since Python 0.14.2 a list at the top wins even when it names
+		// nothing: the API said none.
+		{"a list at the top with no strings still wins", map[string]any{"fields": []any{1.0}, "detail": map[string]any{"fields": []any{"inner"}}}, nil},
+		{"an empty list at the top wins", map[string]any{"fields": []any{}, "detail": map[string]any{"fields": []any{"inner"}}}, nil},
+		{"fields that are no list leave the envelope its say", map[string]any{"fields": "outer", "detail": map[string]any{"fields": []any{"inner"}}}, []string{"inner"}},
 		{"strings only", map[string]any{"fields": []any{"a", 2.0, true, nil, []any{"b"}, "c"}}, []string{"a", "c"}},
 		{"a detail that is a sentence", map[string]any{"detail": "no fields here"}, nil},
 	}

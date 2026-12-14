@@ -9,12 +9,13 @@
 | Control-plane entry points | `NewControlPlane`, `NewDefaultControlPlane`, methods on `*ControlPlane` (`control.go`, `hub_skills.go`, `chat_apps.go`, `browser_login.go`) |
 | Sign-in entry points | `InteractiveLogin` (chooser), `BrowserLogin` (browser, PKCE on a loopback redirect), `LoginWithBrowser` (device login, unchanged), `BeginDeviceLogin`/`PollDeviceLogin`, `RevokeAPIToken` |
 | Errors | `*APIError` (`StatusCode`, `Code`, `ProblemDetail`, `Problem`, `Fields`, `RetryAfter`); `ErrAPI`, `ErrAuth`, `ErrPlan`, `ErrRateLimited` (429), `ErrAPIUnreachable` (`errors.go`) |
+| API error reading (0.17.9) | `ProblemDetail`: body `detail`, else object `detail`'s `detail`, else body `message`, else object `detail`'s `message`; `Fields`: a top `fields` list wins even empty; intercom routes (`/v1/hubs/{id}/intercom...`) drop `input`/`ctx` at any depth from the body (`apiErrorForRoute`); an unreachable API keeps no cause |
 | Printing an `*APIError` | every `fmt` verb prints `Error()` (`%#v`: `GoString`); `json.Marshal` writes a 422's echoed `input`/`ctx` as `[omitted]` (0.17.7); `Problem` keeps the whole body |
 | Who is signed in | `ControlPlane.GetProfile(ctx)` -> `GET /v1/users/profile` (0.17.7) |
 | Parity audit | 2026-12-14: every capability acknowledged against `e1c20e173380`; report `SmartGic/audit/SDK_PARITY_2026-12-14.md` |
 | Ask outcomes | `ErrNoReply` (hub finished with nothing said; kind of `ErrTimeout`, `HubSession` keeps the link), plain `ErrTimeout` (hub never finished), `*UnansweredError`, `*PolicyDeniedError` |
 | Validation | `test -z "$(gofmt -l .)"`, `go vet ./...`, `go test -race -count=1 ./...` |
-| Parity contract | `contracts/sdk-parity.json`, checked by the Python SDK's `scripts/check-sdk-parity.py --consumer thalovant-go-sdk`; reference digests accepted: `8687c8429e28…` (connector-connections candidate), `57c7e71f6456…` and `6dfb3bb31ac7…` (browser-login final candidate, Python 39e31d8) |
+| Parity contract | `contracts/sdk-parity.json`, checked by the Python SDK's `scripts/check-sdk-parity.py --consumer thalovant-go-sdk`; reference digests accepted (latest `1c4d9d53a07d…`, Python 0.14.2 / `4c1bf61`): `8687c8429e28…` (connector-connections candidate), `57c7e71f6456…` and `6dfb3bb31ac7…` (browser-login final candidate, Python 39e31d8) |
 | Conformance results | `contracts/conformance-results.json`, written by `THALOVANT_CONFORMANCE_OUT=contracts/conformance-results.json go test ./...` |
 
 ## Browser sign-in (`browser_login.go`, `loopback.go`)

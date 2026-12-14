@@ -559,7 +559,7 @@ func (c *ControlPlane) controlInto(ctx context.Context, method, path string, pay
 		return err
 	}
 	if status < 200 || status > 299 {
-		return apiErrorFromResponse(status, raw, header)
+		return apiErrorForRoute(path, status, raw, header)
 	}
 	if out == nil {
 		return nil

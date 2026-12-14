@@ -1,10 +1,10 @@
 # Suggestions
 
-## Scrub `input` and `ctx` from `Problem` itself, once the reference does
+## Redact `DefaultMaster` in `Identity.String`
 
-- **Problem:** `APIError.Problem` keeps the whole API body. Since 0.17.7 no `fmt` verb, `slog` or `json.Marshal` prints the echoed `input`/`ctx`, but a caller who logs `Problem` itself still writes a person's words. Every route outside the API's no-echo list echoes them in a 422 (`thalovant-api` `app/middleware/errors.py`). An intercom regression would add the announcement text (review L5).
-- **Proposal:** when the Python reference changes `api-error-vectors.json` to drop or mark `input`/`ctx` in `problem` (its `fix/intercom-problem-privacy` work), re-vendor the vectors and apply `withoutEchoedInputs` (`errors.go`) where `Problem` is set. Doing it first would fail the parity gate's vector check.
-- **Impact:** medium. Defence in depth for every 422.
+- **Problem:** `Identity.String`, `GoString` and `Format` (`identity.go`) print `DefaultMaster` as stored, so a hub URL written `https://user:pw@host` reaches a log line through `%v`, while `Summary(false)` strips it since 0.17.9. Python redacts the endpoint in `__repr__` but not `default_master`.
+- **Proposal:** call `redactURLUserinfo(i.DefaultMaster)` in `Identity.String`, and ask the reference to do the same in its `__repr__`.
+- **Impact:** low effort; closes the one printed form that still shows userinfo.
 
 ## `ai_disclosure`, notifications and fleet devices
 
@@ -17,12 +17,6 @@
 - **Problem:** the API counts the 280 characters after NFC; this SDK counts as sent (no normaliser in the standard library, `golang.org/x/text` is not a dependency), so a decomposed text can be refused locally that the API accepts.
 - **Proposal:** either add `golang.org/x/text/unicode/norm` (one more module in the supply chain, already an indirect neighbour of `golang.org/x/net`) or drop the local count and let the API's 422 decide.
 - **Impact:** low effort; closes the one place the Go rule is stricter than the reference.
-
-## `ProblemDetail` does not read `message`
-
-- **Problem:** the final intercom problems carry their sentence in `message`; `ProblemDetail` reads `detail` only, so it is `""` for them.
-- **Proposal:** fall back to `message` when `detail` is absent, in every SDK at once, with a case in `api-error-vectors.json` (a shared-vector change, so a coordinated round).
-- **Impact:** low effort; touches every consumer's error type.
 
 ## Shared intercom vectors
 

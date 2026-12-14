@@ -2,16 +2,17 @@
   "capabilities": {
     "api-errors": {
       "implementation": {
-        "control.go": "227ef471f636147598ea68661ebd4a46e596ae725448b0c1d2ae3f4deb93088a",
-        "errors.go": "da4eb617b357e5376780bb6099d3ea9dc509a1fd9165ce3d64534bb5c5c51bfb"
+        "control.go": "3b2c409fc081a8b99027a05130124fb9d33acbdff0b722173ad02bcf78295a84",
+        "errors.go": "dd3d8510db84936a5fa86a5e31668b6d8f7de533b57095f4a7d53840d209b674"
       },
-      "reason": "apiErrorFromResponse() in control.go builds every non-2xx control-plane error from one decode of the body, and problemFields() in errors.go reads APIError.Code and ProblemDetail out of it beside the whole body as Problem; StatusCode, Detail and Error() are unchanged. Run against the shared api-error vectors, each served by a loopback httptest server and read back through GetHub, the configuration-merge read and the device-flow token poll, with what GetHub produced recorded.",
+      "reason": "apiErrorFromResponse() in control.go builds every non-2xx control-plane error from one decode of the body, and problemFields() in errors.go reads APIError.Code and ProblemDetail out of it beside the whole body as Problem; StatusCode, Detail and Error() are unchanged. Run against the shared api-error vectors, each served by a loopback httptest server and read back through GetHub, the configuration-merge read and the device-flow token poll, with what GetHub produced recorded. Since Python 0.14.2 (reference digest 1c4d9d53a07d): ProblemDetail is the body's detail string, else the detail string inside an object detail, else the body's message, else the message inside an object detail, so the intercom refusals that carry their sentence in message read; and Fields is the string entries of a top-level fields list even when it names nothing (an empty list wins), the object detail's list only when there is no list at the top. api-error-vectors.json is vendored byte for byte and run with {status, code, detail, fields, problem} recorded. On every route under /v1/hubs/{id}/intercom apiErrorForRoute() in control.go removes every member named input or ctx, at any depth, from the body before the error, its display line and its Problem are made (parity_0_14_2_test.go), while every other route keeps the whole body. A control request that never got an answer is apiUnreachableError, which unwraps to ErrAPI, ErrAPIUnreachable and ErrConnection and keeps no transport error as a cause (parity_0_14_2_test.go).",
       "status": "required",
       "tests": {
-        "api_error_vectors_test.go": "cd2910fa12740a1134d5f31417763d1ab15fb74a02389ec9a09d9226fd551ec0",
+        "api_error_vectors_test.go": "cd5f1add103592ce334846625ab5805eb9aae1be1e285a7001478b8e5a258cc0",
         "conformance_record_test.go": "a12d62d75c6a8f6ff7f606d9941bc7e81fe1658d95b6547b9934f4437b970db5",
-        "testdata/api-error-vectors.json": "66fd70cd853e52cf29b1c2fad0e38f97a1f6c23b3640fca4e4cc02c3c341ca10",
-        "api_error_privacy_test.go": "e0968cb4c16b7078abaeb44f95948ebf37488cd929c989205895a06893aee2be"
+        "testdata/api-error-vectors.json": "629d6bddd62ead8c6b50587c93336821643cb26bdd07f7cbf6614d8ed10c0c6d",
+        "api_error_privacy_test.go": "e0968cb4c16b7078abaeb44f95948ebf37488cd929c989205895a06893aee2be",
+        "parity_0_14_2_test.go": "db3d7d4b55aa5ffdf64b38a0ae520d29a48af5aeec7b32f3d481ce7b0d89e895"
       },
       "vectors": {
         "api-error-vectors.json": "testdata/api-error-vectors.json"
@@ -37,18 +38,18 @@
     "browser-login": {
       "implementation": {
         "browser_login.go": "93539f9768c7fa5abccb44475c84f4b00e68de91b4867aeb43c500fb0581019c",
-        "control.go": "227ef471f636147598ea68661ebd4a46e596ae725448b0c1d2ae3f4deb93088a",
+        "control.go": "3b2c409fc081a8b99027a05130124fb9d33acbdff0b722173ad02bcf78295a84",
         "device_login.go": "824d0a073e74245bcb7722c201d657714f99eaf7886f7aa0e39a9d5bf031474b",
-        "errors.go": "da4eb617b357e5376780bb6099d3ea9dc509a1fd9165ce3d64534bb5c5c51bfb",
+        "errors.go": "dd3d8510db84936a5fa86a5e31668b6d8f7de533b57095f4a7d53840d209b674",
         "loopback.go": "dd5423884ce18649c868816695a5321b8fb0d2c2a7eb41f3f7f5b2cd81b7472c",
         "loopback_other.go": "f688246cf4c4acf0941b5426de72a6ca1e419750429b70dc6fcb73cf866de367",
         "loopback_windows.go": "d62915e3168c2bdcbce99ece131da95d4f2b5497d4fb011a457f3f40a5662529",
-        "native_auth.go": "9d6b0af21bfa1614aa36c28c48dc932c69b41a0e670f4a286d983f84f18bf228"
+        "native_auth.go": "d0e366b9905c27993953f2037de46ee3d5946add0e5f3f18fd96ae9dfa4bb621"
       },
       "reason": "BrowserLogin and InteractiveLogin on ControlPlane (browser_login.go). BrowserLogin refuses a cleartext API URL before anything is asked (requireSecureTokenExchange, native_auth.go), reads GET /v1/auth/native/config (a 404 stays the API's *APIError with a display line saying browser sign-in is not offered; a 2xx that is not a usable object is an ErrAPI error with no status; ParseNativeSignInConfig applies the endpoint, client id and S256 rules), binds 127.0.0.1:0 (tcp4, SO_EXCLUSIVEADDRUSE on Windows in loopback_windows.go) before building the URL (BrowserAuthorizationURL: the fixed parameter order, RFC 3986 encoding with a space as %20, scope left out when no non-empty scope is asked for, device_name cut to 120 code points), prints the URL or hands it to Prompt, opens it with the Opener on its own goroutine or the platform browser (openWith, control.go), and waits on the monotonic clock. loopback.go reads request heads itself rather than through net/http's server, as the reference reads them over asyncio streams: a 16 KiB cap, the request line as Latin-1, no Host required, nothing logged. classifyRequest serves GET /callback only (else 404); a missing, repeated or wrong state is a 400 and the wait goes on (subtle.ConstantTimeCompare); an error wins over a code; values are decoded as parse_qsl decodes them. The first right-state callback is accepted and the port closed; its tab is answered once the sign-in has ended, with the page headers on every answer; close waits at most 1 s for that tab, closes every other connection, and returns once every listener goroutine has. The exchange posts exactly code, code_verifier, client_id and redirect_uri to the configured token_endpoint, keeps the token through acceptToken (device_login.go) so RevokeAPIToken revokes it the same way, and takes the code, the verifier and the state out of every field of a refused exchange's *APIError. Denied and expired are the device-login types (errors.go) with a nil APIError; a callback without a code is *BrowserLoginFailedError (ErrAPI, with the page's error as Code), since Go's APIError cannot say no status. InteractiveLogin: auto signs in through the browser when CanOpenBrowser holds and the configuration is usable, and with a device login otherwise (loginWithDevice in control.go, given the Opener); browser and device force one; nothing falls back once the URL is shown. browser_login_vectors_test.go runs all 119 cases of browser-login-vectors.json and records each one: the pure sections against their functions (every callback case also through a real listener), and sign_ins and chooser for real over a loopback httptest API and a raw TCP browser, the chooser's machine set with t.Setenv and browserPlatform. browser_login_test.go covers the prints, the opener's goroutine, the listener's edges, goroutine accounting on every path and secrets in errors. The reference's final round (39e31d8, 119 cases): every control-plane request is refused off the API's origin (sendRequest in control.go, a no-status ErrAPI error); token_endpoint has no colon and only whole %XX escapes; authorization_endpoint is on port 1-65535 with a host, as written, that is a bracketed IPv6 address, an IPv4 address or ASCII hostname labels; a callback error keeps only RFC 6749's seven codes; only a nil DeviceName gets the default (an empty one is left out, and the device fallback sends no client_name); the accepted tab waits until the sign-in ends; a HEAD answer has headers and no body; the exchange answer is redacted before formatting in one pass, longest first, never wholly inside an existing [redacted] (a value spanning one is still matched whole); and every answered connection is drained (write side shut, at most 2 s / 1 MiB read) before it closes. Go's own additions, none changing a vector's outcome: the exchange goes through sendNoReplay (control.go) without GetBody, so the HTTP transport never sends it twice; any access_token, refresh_token or id_token in a refused answer is redacted; a ctx done by the time Prompt returns opens nothing; a []string method list is read; and the listener handles at most 64 connections at once; a refused answer over 1 MiB or carrying more than 64 distinct tokens is omitted rather than echoed, and the scrubber is built once per answer, without a regular expression; an oversized HEAD gets a 400 with no body.",
       "status": "required",
       "tests": {
-        "api_error_vectors_test.go": "cd2910fa12740a1134d5f31417763d1ab15fb74a02389ec9a09d9226fd551ec0",
+        "api_error_vectors_test.go": "cd5f1add103592ce334846625ab5805eb9aae1be1e285a7001478b8e5a258cc0",
         "browser_login_test.go": "552f2560b1ef18b20632a7f5dd64734478099f4da2c904f508da01781e273934",
         "browser_login_vectors_test.go": "d6a92cedc94a3790a0bf9ff5bb2bb007b9e6273d939ba4952f708e1b18a3acdf",
         "conformance_record_test.go": "a12d62d75c6a8f6ff7f606d9941bc7e81fe1658d95b6547b9934f4437b970db5",
@@ -61,14 +62,14 @@
     },
     "chat-apps": {
       "implementation": {
-        "chat_apps.go": "1a844e6ad71e5e10559800892c263a26950a5c75eab6d13c52ac29ab4df6d0e3",
-        "control.go": "227ef471f636147598ea68661ebd4a46e596ae725448b0c1d2ae3f4deb93088a",
-        "errors.go": "da4eb617b357e5376780bb6099d3ea9dc509a1fd9165ce3d64534bb5c5c51bfb"
+        "chat_apps.go": "6d4f563fc0d4c37e56a3658139fab6bf0f616d82a99e283a55324f4d21cd0512",
+        "control.go": "3b2c409fc081a8b99027a05130124fb9d33acbdff0b722173ad02bcf78295a84",
+        "errors.go": "dd3d8510db84936a5fa86a5e31668b6d8f7de533b57095f4a7d53840d209b674"
       },
       "reason": "chat_apps.go adds the owner routes under /v1/bridges to ControlPlane: ListChatAppConnectors, GetBridgeNetworks, ListBridges, CreateBridge (exactly one of Token and Secrets, refused locally otherwise; sends connector), GetBridge, UpdateBridge (only the fields set; If-Match only when ETag is set), ReplaceBridgeToken, ReplaceBridgeSecrets, ListBridgeChats, SendBridgeTestMessage, GetBridgeAvatar (bytes and content type) and DeleteBridge, answering typed models whose string enums keep unknown values. SecretValue prints [REDACTED] for every fmt verb, json.Marshal, MarshalText and slog; Reveal is called only to build the request body. APIError.Fields (errors.go) is read in apiErrorFromResponse (control.go) from the problem's fields or an object detail, strings only. chat_apps_test.go serves every route from a loopback httptest server and checks method, path, query, body and If-Match, parsing with missing optionals and unknown enum values, code/fields/plan/auth/retry-after on refusals, and that no secret reaches an error, a printed value, JSON or a log line.",
       "status": "required",
       "tests": {
-        "chat_apps_test.go": "84131128669fc55660547f2a9b0418ebd1aedbd5ba73ab033d7fd2f2b2cb8ddc"
+        "chat_apps_test.go": "8d1ecd53f7dc95fd9801da1547b16049412b829d0eaa7e83ef6787b9850aca10"
       }
     },
     "cli": {
@@ -78,8 +79,8 @@
     "connection-admission": {
       "implementation": {
         "connections.go": "0e6f7c7a0dfdf94c60f6e4e88250b4d2a2f8aff2c085c89eae259a72061a33dc",
-        "control.go": "227ef471f636147598ea68661ebd4a46e596ae725448b0c1d2ae3f4deb93088a",
-        "errors.go": "da4eb617b357e5376780bb6099d3ea9dc509a1fd9165ce3d64534bb5c5c51bfb"
+        "control.go": "3b2c409fc081a8b99027a05130124fb9d33acbdff0b722173ad02bcf78295a84",
+        "errors.go": "dd3d8510db84936a5fa86a5e31668b6d8f7de533b57095f4a7d53840d209b674"
       },
       "reason": "WaitForAdmission in connections.go follows the Operation a create returned (BootstrapIdentityResult.Operation): ready is admitted; failed and timed_out are *AdmissionFailedError with the operation's code; no operation and 404 are admitted at once; a 5xx is ridden out; a 429 waits APIError.RetryAfter (the body's retry_after_seconds, then Retry-After, then RateLimit-Reset, read in control.go) or the poll interval when longer, and is a timeout at once when that is more than the time left; a 401/403 is the API's own *APIError (errors.Is ErrAuth), never a failed admission; any other refusal is *AdmissionFailedError whose Err keeps status, code and detail and whose ErrorCode stays empty; an unreachable API (ErrAPIUnreachable, from control.go) is returned as it is; each read is bounded by the deadline; the timeout is *AdmissionTimeoutError, errors.Is ErrConnection and ErrTimeout, ending 'it may still admit it later.'; a links.self on another origin (scheme, host, port, default ports spelled out) is refused unfetched. Run against the shared connection-admission vectors over a loopback httptest server that sends each case's headers, with {api_host}/{api_port} filled in and a closed port for an unreachable API.",
       "status": "required",
@@ -96,13 +97,13 @@
     "connection-kinds": {
       "implementation": {
         "connections.go": "0e6f7c7a0dfdf94c60f6e4e88250b4d2a2f8aff2c085c89eae259a72061a33dc",
-        "control.go": "227ef471f636147598ea68661ebd4a46e596ae725448b0c1d2ae3f4deb93088a",
-        "errors.go": "da4eb617b357e5376780bb6099d3ea9dc509a1fd9165ce3d64534bb5c5c51bfb"
+        "control.go": "3b2c409fc081a8b99027a05130124fb9d33acbdff0b722173ad02bcf78295a84",
+        "errors.go": "dd3d8510db84936a5fa86a5e31668b6d8f7de533b57095f4a7d53840d209b674"
       },
       "reason": "BootstrapIdentityOptions.ConnectionType sends spec.connection_type; CreateClientIdentity checks the kind comes back and, when it does not, deletes the client with its etag and returns *UnsupportedConnectionTypeError, as it does for a 422 whose detail or code, or a validation error's loc or msg (under errors, or under detail when that is a list), names the field -- never an echoed input. The other refusals stay the *APIError every call already returned and are told apart with errors.Is: APIError.Is answers ErrAuth, ErrPlan and ErrAlreadyLinked from the status, code and detail, and LinkedClientID names the client that holds the link, so no existing caller sees a different error type. GetClient and DeleteClient (connections.go): read the etag when none is given, retry once on 412, and count 404 as deleted. Run against the shared connection-kinds vectors over a loopback httptest server, with the requests the server saw recorded beside each outcome.",
       "status": "required",
       "tests": {
-        "api_error_vectors_test.go": "cd2910fa12740a1134d5f31417763d1ab15fb74a02389ec9a09d9226fd551ec0",
+        "api_error_vectors_test.go": "cd5f1add103592ce334846625ab5805eb9aae1be1e285a7001478b8e5a258cc0",
         "conformance_record_test.go": "a12d62d75c6a8f6ff7f606d9941bc7e81fe1658d95b6547b9934f4437b970db5",
         "home_link_vectors_test.go": "fbc11e89bffad994d29b1456fb73f828897bd3a9a8f854605c97244afa79b1bf",
         "testdata/connection-kinds-vectors.json": "2baef508194472279ff2446105a1408e381b2f9e4bfc03e5f96d9c6529ddf604"
@@ -114,8 +115,8 @@
     "connector-connections": {
       "implementation": {
         "connections.go": "0e6f7c7a0dfdf94c60f6e4e88250b4d2a2f8aff2c085c89eae259a72061a33dc",
-        "control.go": "227ef471f636147598ea68661ebd4a46e596ae725448b0c1d2ae3f4deb93088a",
-        "errors.go": "da4eb617b357e5376780bb6099d3ea9dc509a1fd9165ce3d64534bb5c5c51bfb"
+        "control.go": "3b2c409fc081a8b99027a05130124fb9d33acbdff0b722173ad02bcf78295a84",
+        "errors.go": "dd3d8510db84936a5fa86a5e31668b6d8f7de533b57095f4a7d53840d209b674"
       },
       "reason": "CreateClientIdentity sends the platform-issued-credentials create and reads its response headers: an answer to a repeated Idempotency-Key (header Idempotent-Replayed: true, or a replay object with code idempotent_replay; not the intercom header Idempotency-Replayed) returns *CredentialsNotReplayedError (ErrCredentialsNotReplayed, ClientID, the resource without secrets) and never an identity made up here, while an answer with no credentials that is not a replay keeps the locally generated fallback. ConnectionTypeConnector is the home-bridge kind (connector ids ride in spec.connectors, not validated by the SDK); BootstrapIdentityResult gains Replayed, Serves and ServesWarning. APIError.Is matches the new refusals by status and code, read at the top of the problem or inside an object detail: ErrConnectionTypeUnavailable (a kind of ErrUnsupportedConnectionType, returned as *ConnectionTypeUnavailableError with Reason), ErrConnectorsInvalid (Reason, Known), ErrOwnerOnlyBesideLink (three codes, LinkClientID), ErrHubScaleOutBreaksLinks (Links), ErrIdempotencyKeySpent and ErrPrivateHubOnly (Settings); the codes are exported as ConnectionCode*, and an unlisted code stays an ordinary *APIError. No shared vectors: connector_connections_test.go mirrors the reference's cases over a loopback httptest server.",
       "status": "required",
@@ -125,19 +126,20 @@
     },
     "control": {
       "implementation": {
-        "control.go": "227ef471f636147598ea68661ebd4a46e596ae725448b0c1d2ae3f4deb93088a",
+        "control.go": "3b2c409fc081a8b99027a05130124fb9d33acbdff0b722173ad02bcf78295a84",
         "hub_skills.go": "fedcdfea962817ada46bc8281e4c70458187e2cf80b1081203e33fdd4048fa20",
         "hubs.go": "52433966442f363e691a12d973dfb3df9fdffd75fc8c3772f8fb91b937293a34",
-        "native_auth.go": "9d6b0af21bfa1614aa36c28c48dc932c69b41a0e670f4a286d983f84f18bf228"
+        "native_auth.go": "d0e366b9905c27993953f2037de46ee3d5946add0e5f3f18fd96ae9dfa4bb621"
       },
-      "reason": "Applicable public behavior is implemented and exercised by the named regression suites and shared fixtures. The authorization-code grant with PKCE is covered here alongside the device grant: the challenge is checked to be S256 of the verifier, the verifier never to reach the browser, a redirect answering a different attempt or carrying error= to be refused, and the token exchange to refuse cleartext to a non-loopback host.",
+      "reason": "Applicable public behavior is implemented and exercised by the named regression suites and shared fixtures. The authorization-code grant with PKCE is covered here alongside the device grant: the challenge is checked to be S256 of the verifier, the verifier never to reach the browser, a redirect answering a different attempt or carrying error= to be refused, and the token exchange to refuse cleartext to a non-loopback host. Python 0.14.2: NativeSignIn.CodeFrom matches the callback to the redirect URI by scheme, host, port (the scheme's default, 80 or 443, when none is written) and path, so a callback that reached another port is refused and a default port written out is the same address (sameTarget in native_auth.go; parity_0_14_2_test.go).",
       "status": "required",
       "tests": {
         "control_transport_error_test.go": "f82a581388908bb374480bf914446b36dcfa6a9c78377f3c8a090582cca80eaa",
         "hub_skills_test.go": "8d051f583ce17605b595ccb58648aee02cbff3d5156105c0c7232f4deadfd6bc",
         "hubs_test.go": "bb80646387925ed283dd99ad69c67d06059dcc8cac5856c941baad557cb3e26c",
         "native_auth_test.go": "e9c73e06668eb916f6d7287d88a9fdd3de7cd32abb98802418de6e47dfa43083",
-        "api_error_privacy_test.go": "e0968cb4c16b7078abaeb44f95948ebf37488cd929c989205895a06893aee2be"
+        "api_error_privacy_test.go": "e0968cb4c16b7078abaeb44f95948ebf37488cd929c989205895a06893aee2be",
+        "parity_0_14_2_test.go": "db3d7d4b55aa5ffdf64b38a0ae520d29a48af5aeec7b32f3d481ce7b0d89e895"
       }
     },
     "conversation": {
@@ -157,15 +159,15 @@
     },
     "device-login": {
       "implementation": {
-        "control.go": "227ef471f636147598ea68661ebd4a46e596ae725448b0c1d2ae3f4deb93088a",
+        "control.go": "3b2c409fc081a8b99027a05130124fb9d33acbdff0b722173ad02bcf78295a84",
         "device_login.go": "824d0a073e74245bcb7722c201d657714f99eaf7886f7aa0e39a9d5bf031474b",
-        "errors.go": "da4eb617b357e5376780bb6099d3ea9dc509a1fd9165ce3d64534bb5c5c51bfb",
-        "native_auth.go": "9d6b0af21bfa1614aa36c28c48dc932c69b41a0e670f4a286d983f84f18bf228"
+        "errors.go": "dd3d8510db84936a5fa86a5e31668b6d8f7de533b57095f4a7d53840d209b674",
+        "native_auth.go": "d0e366b9905c27993953f2037de46ee3d5946add0e5f3f18fd96ae9dfa4bb621"
       },
       "reason": "BeginDeviceLogin, PollDeviceLogin and RevokeAPIToken in device_login.go, one step each, for a caller that runs its own loop; LoginWithBrowser in control.go now runs its loop over the same one-poll path. A pending poll is a *DeviceLoginPendingError carrying Interval, and slow_down lengthens the DeviceAuthorization's Interval for good; expiry and denial are *DeviceLoginExpiredError and *DeviceLoginDeniedError (errors.go), still matching ErrDeviceCodeExpired and ErrDeviceAccessDenied, and every one of them reaches the *APIError the API answered with. Every sign-in (password, native in native_auth.go, browser, device poll) goes through acceptToken, which sets AccessToken and TokenID from its own answer. Revoking the token in use is idempotent: a 401 on its own revoke counts as revoked, and revoking again sends nothing until the next sign-in. DeviceAuthorization and APIToken print with the device code and the token redacted. Run against the shared device-login vectors over a loopback httptest server, checking every request, with what the SDK produced recorded. 0.9.1: DeviceLoginOptions.ClientID and BeginDeviceLoginWithOptions send a registered app's client_id (HomeAssistantClientID is thalovant-home-assistant) and leave it out when empty; BeginDeviceLogin keeps its signature. DescribeDeviceLogin reads GET /v1/auth/device/codes/{user_code} as the approver into a DeviceLoginRequest, whose ClientVerified is true only with a ClientID. A 2xx token answer that is not a JSON object is a plain ErrAPI with no status. APIError.GoString keeps %#v from printing Problem, which can echo the request. 0.15.0: LoginWithBrowser runs through loginWithDevice (control.go), which opens the verification page with InteractiveLogin's Opener when one is given (openWith: on its own goroutine) and with the platform browser exactly as before otherwise; the device-login vectors and the existing LoginWithBrowser tests pass unchanged.",
       "status": "required",
       "tests": {
-        "api_error_vectors_test.go": "cd2910fa12740a1134d5f31417763d1ab15fb74a02389ec9a09d9226fd551ec0",
+        "api_error_vectors_test.go": "cd5f1add103592ce334846625ab5805eb9aae1be1e285a7001478b8e5a258cc0",
         "conformance_record_test.go": "a12d62d75c6a8f6ff7f606d9941bc7e81fe1658d95b6547b9934f4437b970db5",
         "home_link_vectors_test.go": "fbc11e89bffad994d29b1456fb73f828897bd3a9a8f854605c97244afa79b1bf",
         "testdata/device-login-vectors.json": "8204aefe89b9dbcea146479d41e5c21ac61a05d809f8fc6a60f52913f45f1321"
@@ -178,7 +180,7 @@
       "implementation": {
         "client.go": "5cfcd0e7f3655215843100f37611eba3b38cf6cf7da854908d742fdef98fe36a",
         "context_mutex.go": "7e6043dbb6efc73d4e83d7edf8d709a26fec95453ba000900f7e053d60310065",
-        "errors.go": "da4eb617b357e5376780bb6099d3ea9dc509a1fd9165ce3d64534bb5c5c51bfb",
+        "errors.go": "dd3d8510db84936a5fa86a5e31668b6d8f7de533b57095f4a7d53840d209b674",
         "home.go": "76a02d5faef835dded9fbcc9bc4e0db01f99876a52152d7ba345ddcad70c0735",
         "noise_folder.go": "12f9151ebbb5b8d87e618c60355a6f0880668213482c6af843606bbe02d3aa2f",
         "noise_store.go": "7e241a9e43cfb13587dcecde0b04258ddc765e88b48c886be2a9979219f5159a",
@@ -207,28 +209,31 @@
     },
     "identity": {
       "implementation": {
-        "identity.go": "c3cc23b5c4b76502760ef343ca202c184812cf7204a4109273979f729bc77fb9",
+        "identity.go": "22508554e5dc1a60785fa4f9b63731195340c8da7be18e277a0e2a286cb4333b",
         "noise_folder.go": "12f9151ebbb5b8d87e618c60355a6f0880668213482c6af843606bbe02d3aa2f",
         "noise_store.go": "7e241a9e43cfb13587dcecde0b04258ddc765e88b48c886be2a9979219f5159a",
-        "protocols.go": "521de8c63ca7b71d715d0dd0b4a79c7e3152a5afcc3c0918ed871569dca4ea6e"
+        "protocols.go": "0ffdb5b885ec78f863f3fd414b48693c4e75c65f4045ef9819bfecb3b7eb9f2a",
+        "redaction.go": "92a72bdbb169b79564c15ec8550fcd38d9c8177895b9e4a5a5b96ae230f32a23"
       },
-      "reason": "Applicable public behavior is implemented and exercised by the named regression suites and shared fixtures. 0.9.1: IdentityFromFile and IdentityFromConfig keep the file's path (Identity.SourcePath, never serialized), and a transport with no NoiseStateDir keeps its key and hub pins in that file's directory (noise_folder.go), so every program reading one identity presents one key; the usual ~/.config/thalovant file keeps the old default, and nothing moves. The first time another directory is used, the key and pins in the old default are copied there -- never moved -- only when that key has met the hub being dialled. 0.9.5 reference: EndpointFor(ProtocolWSS) falls back to a wss:// or ws:// DefaultMaster (any case) when the identity names no WSS endpoint, as a setup-link identity did; an explicit endpoint wins, an http(s) master gives none, the master is never MQTT, and a hub with protocols.wss disabled keeps HTTPS (sdk_test.go).",
+      "reason": "Applicable public behavior is implemented and exercised by the named regression suites and shared fixtures. 0.9.1: IdentityFromFile and IdentityFromConfig keep the file's path (Identity.SourcePath, never serialized), and a transport with no NoiseStateDir keeps its key and hub pins in that file's directory (noise_folder.go), so every program reading one identity presents one key; the usual ~/.config/thalovant file keeps the old default, and nothing moves. The first time another directory is used, the key and pins in the old default are copied there -- never moved -- only when that key has met the hub being dialled. 0.9.5 reference: EndpointFor(ProtocolWSS) falls back to a wss:// or ws:// DefaultMaster (any case) when the identity names no WSS endpoint, as a setup-link identity did; an explicit endpoint wins, an http(s) master gives none, the master is never MQTT, and a hub with protocols.wss disabled keeps HTTPS (sdk_test.go). Python 0.14.2: Summary(false) and BootstrapIdentityResult.Summary(false) strip user:password@ from every URL string, in default_master, selected_endpoint, data_plane_endpoints and at any depth in the hub and client maps, including a value that does not parse and a scheme-less //user:pw@host; only the userinfo is cut (redactURLUserinfo in redaction.go), so the host is kept as written (IPv6 brackets, a port that is no number, an empty host, the query and the fragment, no trailing-slash churn). Summary(true) keeps every URL as written (parity_0_14_2_test.go).",
       "status": "required",
       "tests": {
         "noise_folder_test.go": "73d4251d3d5ecad342cfb414991e584ad9a267f61eb48397a047f667e498b23e",
         "python_parity_test.go": "b60d012b384a2ac3d7cd99947331bba581e3ee2e037ea03b9c0f94a585278d2b",
-        "sdk_test.go": "fd421e0cc28f02b23dd9b60a3c45124f09a2836e5f5bee6bd6947eed85f5fccd"
+        "sdk_test.go": "fd421e0cc28f02b23dd9b60a3c45124f09a2836e5f5bee6bd6947eed85f5fccd",
+        "parity_0_14_2_test.go": "db3d7d4b55aa5ffdf64b38a0ae520d29a48af5aeec7b32f3d481ce7b0d89e895"
       }
     },
     "intercom": {
       "implementation": {
-        "errors.go": "da4eb617b357e5376780bb6099d3ea9dc509a1fd9165ce3d64534bb5c5c51bfb",
-        "intercom.go": "da91d83dbbac52a572e4ad7b12d7e7318413db5a8fb4c72e90b1bfa3cad9dfe3"
+        "errors.go": "dd3d8510db84936a5fa86a5e31668b6d8f7de533b57095f4a7d53840d209b674",
+        "intercom.go": "f6597c537824fa51ae08bddb80e6be59c27299bf7c3b925e0fe0b98af104ab19"
       },
-      "reason": "intercom.go adds every route under /v1/hubs/{hub_id}/intercom to ControlPlane: Announce (the text trimmed to 1-280 characters counted as runes and free of control characters, targets of exactly one of all, speakers (at most 50), rooms or groups, priority normal or urgent, repeat 1-10 times at 5-120 seconds for urgent only, an Idempotency-Key only when the caller sets one, and an optional Wait, whose scope intercom:read is implied by intercom:send, that refuses a negative WaitTimeout or PollInterval before the POST, polls a sending announcement until it completes, WaitTimeout passes (each poll is bounded by the time left, no poll starts once the deadline passed during the sleep, and the latest answer is returned) or the context ends, and returns the accepted announcement together with the error when a poll fails after the POST, the IdempotencyKey being the retry), GetAnnouncement, ListAnnouncements with limit and cursor, ListIntercomSpeakers, UpdateIntercomSpeaker sending only the fields set (ClearRoom sends room null; an empty non-nil Groups clears the groups; the do-not-disturb update needs an explicit Enabled, a nil being refused, because the API replaces the whole setting and stores a missing enabled as false), GetIntercomSettings and SetIntercomSettings, with the hub, speaker and announcement ids percent-escaped as one path segment and blank ids refused locally as ErrAPI; the models keep every status as an open string type; errors.go matches ErrIntercomDisabled (code intercom_disabled), ErrHubUnreachable (502 hub_unreachable) and ErrRateLimited (429) on the *APIError. Named Announce and *Intercom*, never a bare Intercom: the mesh already has an intercom frame. intercom_test.go drives each route through a loopback httptest server and proves the wire shape, the validation, the escaping, the polling (deadline, a stalled read, a failed poll) and the error kinds. Amendment 2 (client-side security review, contract section J): CancelAnnouncement (POST .../announcements/{id}/cancel, no body, intercom:send) returns the announcement, status cancelled, and an optional HubConfirmed *bool that is a real boolean or nil (false when the hub could not confirm); a 409 not_cancellable is ErrNotCancellable; the announcement status gains AnnouncementCancelled; APIError.AnnouncementID reads announcement_id from the problem (top or inside an object detail) for ErrHubUnreachable; the hub, speaker and announcement ids are refused locally, before any request, when empty or blank, a dot segment (. or ..), or holding /, ?, #, a backslash or a control character (validIntercomID), and are otherwise percent-encoded as one path segment; this SDK sets no request timeout, so the docs tell callers to give Announce a context of at least 20 seconds; AnnounceOptions redacts its text under every fmt verb and in log/slog (String, GoString, Format, LogValue); README, QUICK_FACTS and FAQ use a fresh idempotency key (thalovant.NewRequestID or a UUID) per announcement and say that the same key replays the stored result (Idempotency-Replayed: true) and never re-sends, that a replayed failed announcement stays failed, that a deliberate second send needs a new key and that after a 502 hub_unreachable the announcement (AnnouncementID) is read first, and the wording says intercom does not record or store speech instead of nothing listens and names the real controls (platform kill switch, per-hub switch, cancel, voice acknowledgement); intercom_test.go proves each of these, with a doc guard against constant keys and over-promising phrases. The final API (platform security review; Python digest 69badc4fb072): the scope intercom:urgent (IntercomUrgentScope), needed IN ADDITION to intercom:send for an urgent announcement and documented wherever the scopes are listed; IntercomSpeaker.Kind (default voice_satellite), CanPlay (default true, only an explicit false is false) and PolicySynced (*bool, on the speaker PATCH answer), IntercomSpeakerList with PolicySynced and UnavailableReason (which may be platform), IntercomDelivery.Detail; IntercomSpeakerUpdate carrying only Receive, Room/ClearRoom, Groups and DND; typed sentinels and IntercomCode constants for urgent_scope_required (a kind of ErrAuth), intercom_urgent_busy (a kind of ErrRateLimited, UrgentScope), skill_not_installed, not_a_speaker (SpeakerKind, NotSpeakers), reserved_name, hub_locked, impersonation_not_allowed, too_many_targets (Matched), intercom_unavailable (Reason) and intercom_disabled_platform (kinds of ErrIntercomDisabled), intercom_not_configured, managed_client (RefusedClientRefs), not_cancellable (AnnouncementStatus) and hub_unreachable (AnnouncementID), each read at the top of the problem or inside an object detail and decided by code whatever the status; one text rule checked before any request and never echoed: trimmed, 1-280 runes, no < or >, no character of the Unicode categories Cc, Cf, Cs, Co, Zl or Zp except the zero-width joiner and non-joiner, no invalid UTF-8 (deviation: no NFC normalisation, golang.org/x/text is not a dependency); DND that is on needs a valid IANA timezone (at most 64 characters, not padded; shape only where the machine has no timezone database) and Start != End, and any given timezone is checked; target lists of at most 50 names of 1-64 characters; Lang a language tag; the idempotency key at most 128 printable ASCII characters; and Announcement.Replayed from the Idempotency-Replayed: true response header, kept after Wait. Docs say that delivered means the hub handed the speech to the speaker's connection (no playback receipt) and that the platform switch ships off.",
+      "reason": "intercom.go adds every route under /v1/hubs/{hub_id}/intercom to ControlPlane: Announce (the text trimmed to 1-280 characters counted as runes and free of control characters, targets of exactly one of all, speakers (at most 50), rooms or groups, priority normal or urgent, repeat 1-10 times at 5-120 seconds for urgent only, an Idempotency-Key only when the caller sets one, and an optional Wait, whose scope intercom:read is implied by intercom:send, that refuses a negative WaitTimeout or PollInterval before the POST, polls a sending announcement until it completes, WaitTimeout passes (each poll is bounded by the time left, no poll starts once the deadline passed during the sleep, and the latest answer is returned) or the context ends, and returns the accepted announcement together with the error when a poll fails after the POST, the IdempotencyKey being the retry), GetAnnouncement, ListAnnouncements with limit and cursor, ListIntercomSpeakers, UpdateIntercomSpeaker sending only the fields set (ClearRoom sends room null; an empty non-nil Groups clears the groups; the do-not-disturb update needs an explicit Enabled, a nil being refused, because the API replaces the whole setting and stores a missing enabled as false), GetIntercomSettings and SetIntercomSettings, with the hub, speaker and announcement ids percent-escaped as one path segment and blank ids refused locally as ErrAPI; the models keep every status as an open string type; errors.go matches ErrIntercomDisabled (code intercom_disabled), ErrHubUnreachable (502 hub_unreachable) and ErrRateLimited (429) on the *APIError. Named Announce and *Intercom*, never a bare Intercom: the mesh already has an intercom frame. intercom_test.go drives each route through a loopback httptest server and proves the wire shape, the validation, the escaping, the polling (deadline, a stalled read, a failed poll) and the error kinds. Amendment 2 (client-side security review, contract section J): CancelAnnouncement (POST .../announcements/{id}/cancel, no body, intercom:send) returns the announcement, status cancelled, and an optional HubConfirmed *bool that is a real boolean or nil (false when the hub could not confirm); a 409 not_cancellable is ErrNotCancellable; the announcement status gains AnnouncementCancelled; APIError.AnnouncementID reads announcement_id from the problem (top or inside an object detail) for ErrHubUnreachable; the hub, speaker and announcement ids are refused locally, before any request, when empty or blank, a dot segment (. or ..), or holding /, ?, #, a backslash or a control character (validIntercomID), and are otherwise percent-encoded as one path segment; this SDK sets no request timeout, so the docs tell callers to give Announce a context of at least 20 seconds; AnnounceOptions redacts its text under every fmt verb and in log/slog (String, GoString, Format, LogValue); README, QUICK_FACTS and FAQ use a fresh idempotency key (thalovant.NewRequestID or a UUID) per announcement and say that the same key replays the stored result (Idempotency-Replayed: true) and never re-sends, that a replayed failed announcement stays failed, that a deliberate second send needs a new key and that after a 502 hub_unreachable the announcement (AnnouncementID) is read first, and the wording says intercom does not record or store speech instead of nothing listens and names the real controls (platform kill switch, per-hub switch, cancel, voice acknowledgement); intercom_test.go proves each of these, with a doc guard against constant keys and over-promising phrases. The final API (platform security review; Python digest 69badc4fb072): the scope intercom:urgent (IntercomUrgentScope), needed IN ADDITION to intercom:send for an urgent announcement and documented wherever the scopes are listed; IntercomSpeaker.Kind (default voice_satellite), CanPlay (default true, only an explicit false is false) and PolicySynced (*bool, on the speaker PATCH answer), IntercomSpeakerList with PolicySynced and UnavailableReason (which may be platform), IntercomDelivery.Detail; IntercomSpeakerUpdate carrying only Receive, Room/ClearRoom, Groups and DND; typed sentinels and IntercomCode constants for urgent_scope_required (a kind of ErrAuth), intercom_urgent_busy (a kind of ErrRateLimited, UrgentScope), skill_not_installed, not_a_speaker (SpeakerKind, NotSpeakers), reserved_name, hub_locked, impersonation_not_allowed, too_many_targets (Matched), intercom_unavailable (Reason) and intercom_disabled_platform (kinds of ErrIntercomDisabled), intercom_not_configured, managed_client (RefusedClientRefs), not_cancellable (AnnouncementStatus) and hub_unreachable (AnnouncementID), each read at the top of the problem or inside an object detail and decided by code whatever the status; one text rule checked before any request and never echoed: trimmed, 1-280 runes, no < or >, no character of the Unicode categories Cc, Cf, Cs, Co, Zl or Zp except the zero-width joiner and non-joiner, no invalid UTF-8 (deviation: no NFC normalisation, golang.org/x/text is not a dependency); DND that is on needs a valid IANA timezone (at most 64 characters, not padded; shape only where the machine has no timezone database) and Start != End, and any given timezone is checked; target lists of at most 50 names of 1-64 characters; Lang a language tag; the idempotency key at most 128 printable ASCII characters; and Announcement.Replayed from the Idempotency-Replayed: true response header, kept after Wait. Docs say that delivered means the hub handed the speech to the speaker's connection (no playback receipt) and that the platform switch ships off. Python 0.14.2: every intercom route's error body is stripped of input and ctx at any depth before the error is made, so an announcement's text or a room a person named never reaches Problem, Error() or a log line; an announcement that never reached the API keeps no transport cause (parity_0_14_2_test.go, run against every intercom call).",
       "status": "required",
       "tests": {
-        "intercom_test.go": "7e9448b2b386b2a4695ec3acc503985bf9df9f22de536ade57816ef2f71ea884"
+        "intercom_test.go": "7e9448b2b386b2a4695ec3acc503985bf9df9f22de536ade57816ef2f71ea884",
+        "parity_0_14_2_test.go": "db3d7d4b55aa5ffdf64b38a0ae520d29a48af5aeec7b32f3d481ce7b0d89e895"
       }
     },
     "inventory": {
@@ -247,7 +252,7 @@
     },
     "link-carriers": {
       "implementation": {
-        "errors.go": "da4eb617b357e5376780bb6099d3ea9dc509a1fd9165ce3d64534bb5c5c51bfb",
+        "errors.go": "dd3d8510db84936a5fa86a5e31668b6d8f7de533b57095f4a7d53840d209b674",
         "noise_folder.go": "12f9151ebbb5b8d87e618c60355a6f0880668213482c6af843606bbe02d3aa2f",
         "session.go": "6a614b83fa79cf9949095a0388809806321beba38678e7f7da05fb1702e72dfa",
         "transport.go": "aaa79e977b85595fa526f11953fa6afc67b7574f635ad62f99e9e9475c778d81",
@@ -300,7 +305,7 @@
     "refusal": {
       "implementation": {
         "client.go": "5cfcd0e7f3655215843100f37611eba3b38cf6cf7da854908d742fdef98fe36a",
-        "errors.go": "da4eb617b357e5376780bb6099d3ea9dc509a1fd9165ce3d64534bb5c5c51bfb",
+        "errors.go": "dd3d8510db84936a5fa86a5e31668b6d8f7de533b57095f4a7d53840d209b674",
         "session.go": "6a614b83fa79cf9949095a0388809806321beba38678e7f7da05fb1702e72dfa"
       },
       "reason": "refusalBelongsToAsk() and failureError() in errors.go, used by AskWithOptions() in client.go, which counts asks, queries and fire-and-forget utterances inside the shared grace window -- recorded immediately before the publish and kept when the publish errors, since the transport can fail after the hub holds the frame. PolicyDeniedError carries Quota and UnansweredError is new, both still errors.Is ErrRuntime. Run against the shared refusal vectors, decoded as map[string]any so numbers arrive as float64, plus five end-to-end asks. No reply: AskWithOptions() and Query() return ErrNoReply (errors.go; wraps ErrTimeout) only when the hub marked the turn handled or the query complete with no speech and no failure; a deadline without that mark is a plain ErrTimeout, and HubSession (session.go) keeps its link on ErrNoReply. The handled turn's conversation state is recorded before the error is returned. no_reply_vectors_test.go runs every case of no-reply-vectors.json over the bus and query transports.",
@@ -381,7 +386,8 @@
     "8687c8429e2827ce098a22bfcdeee6545b8bfdf4a18d2ff4c1371eeb477b487c",
     "45c675d3175249f07bc73589f88f049c8dbec34f0064515c8b176d5ef03c89fd",
     "5a17762611ba15c973d9561fafae4136ee77dbde90be8997a190074164965975",
-    "e1c20e173380b840e8f581b8d0e0abe001587e657086021020889de30d8edb5f"
+    "e1c20e173380b840e8f581b8d0e0abe001587e657086021020889de30d8edb5f",
+    "1c4d9d53a07deb48516ea65c88660ac860aba3f0ab8a1e180dff4cef465f3f02"
   ],
   "schema_version": 1
 }

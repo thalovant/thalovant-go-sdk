@@ -15,6 +15,7 @@ import (
 	"reflect"
 	"regexp"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -1166,6 +1167,7 @@ func (r BootstrapIdentityResult) Summary(includeSecrets bool) map[string]any {
 	hub := r.Hub
 	client := r.Client
 	if includeSecrets {
+		identity["default_master"] = r.Identity.DefaultMaster
 		identity["access_key"] = r.Identity.AccessKey
 		identity["password"] = r.Identity.Password
 		if r.Identity.MQTT != nil {
@@ -1298,7 +1300,7 @@ func (c *ControlPlane) request(ctx context.Context, method string, path string, 
 		return nil, err
 	}
 	if status < 200 || status > 299 {
-		return nil, apiErrorFromResponse(status, raw, header)
+		return nil, apiErrorForRoute(path, status, raw, header)
 	}
 	result, decodeErr := decodeControlJSON(raw)
 	if decodeErr != nil {
@@ -1462,7 +1464,57 @@ var serverErrorDetailFields = []string{"detail", "message", "error", "error_desc
 // names read out of it; the Detail that Error() prints stays the bounded line
 // it always was.
 func apiErrorFromResponse(status int, raw []byte, header http.Header) *APIError {
+	return apiErrorFromProblem(status, raw, decodeProblem(raw), header)
+}
+
+// intercomRoute matches every route under /v1/hubs/{id}/intercom. The query
+// string is not part of the route.
+var intercomRoute = regexp.MustCompile(`^/v1/hubs/[^/?#]+/intercom(?:[/?#]|$)`)
+
+// echoedMembers are the members an intercom error body never keeps, at any
+// depth: where a validation error repeats the request (an announcement's text
+// is in "input").
+var echoedMembers = []string{"input", "ctx"}
+
+// apiErrorForRoute is apiErrorFromResponse for the request that was made to
+// path. On every intercom route the body is stripped of every member named
+// "input" or "ctx", at any depth, before the error, its display line and its
+// Problem are made: a validation error's input is the request as sent, and an
+// announcement's text, a room or a group a person named is in it. Every other
+// route keeps the whole body.
+func apiErrorForRoute(path string, status int, raw []byte, header http.Header) *APIError {
 	problem := decodeProblem(raw)
+	if problem != nil && intercomRoute.MatchString(path) {
+		problem, _ = withoutMembers(problem, echoedMembers).(map[string]any)
+	}
+	return apiErrorFromProblem(status, raw, problem, header)
+}
+
+// withoutMembers is a decoded JSON value without any member named in names, at
+// any depth. Lists keep their other entries; the value it is given is never
+// changed.
+func withoutMembers(value any, names []string) any {
+	switch node := value.(type) {
+	case map[string]any:
+		kept := make(map[string]any, len(node))
+		for key, member := range node {
+			if !slices.Contains(names, key) {
+				kept[key] = withoutMembers(member, names)
+			}
+		}
+		return kept
+	case []any:
+		kept := make([]any, len(node))
+		for i, member := range node {
+			kept[i] = withoutMembers(member, names)
+		}
+		return kept
+	}
+	return value
+}
+
+// apiErrorFromProblem builds the error from a body decoded once by the caller.
+func apiErrorFromProblem(status int, raw []byte, problem map[string]any, header http.Header) *APIError {
 	code, detail := problemFields(problem)
 	return &APIError{
 		StatusCode:    status,

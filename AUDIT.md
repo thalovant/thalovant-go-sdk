@@ -2,6 +2,15 @@
 
 Evidence: the first 0.17.7 `Format` had a pointer receiver, which is not in a value's method set, so `fmt.Sprintf("%#v", *apiErr)`, `%d` of a value, and either verb on a struct holding an `APIError` value walked the fields and printed `Problem`. `withoutEchoedInputs` (`errors.go`) cleaned the lists inside an object `detail` but kept that object's own `input` and `ctx`, so `{"detail":{"type":"value_error","input":…}}` reached `json.Marshal`. Fixed: `Format` has a value receiver (a nil `*APIError` prints `<nil>`, fmt's own answer), and an object `detail`'s `input`/`ctx` are `[omitted]`. Tests: `api_error_privacy_test.go` (`value %#v`, `value %d`, `field %#v`, `field %d`; `TestWithoutEchoedInputsOmitsAnObjectDetailsOwnInput`; nil under four verbs).
 
+## 2026-12-14 — Parity with Python 0.14.2 (0.17.9): what was missing, what was there
+
+Evidence: the checks below come from reading the code against `docs/0.14.2-porting.md` and from the suite run after the change (`go test -count=1 -p 4 ./...`, results in `MAINTENANCE_REPORT.md`). `TestProblemFieldNamesFollowTheCodeRules` (`chat_apps_test.go`) failed after the `fields` change, since it pinned the old rule that a list with no strings is no list, and was updated with it.
+
+- Missing and fixed: `detail` from `message` (`problemFields`), `fields` with an empty list winning (`problemFieldNames`), `input`/`ctx` dropped from intercom error bodies (`apiErrorForRoute`, `control.go`; `MarshalJSON` and `Format` of #106 only hid them when printing, `Problem` held them), a default port written out in a native sign-in callback (`sameTarget`, `native_auth.go`: the port was compared through `url.URL.Host`, but `https://host:443` and `https://host` were two addresses), and the redaction of `user:password@` (`redactURLUserinfo`, `redaction.go`: a value that did not parse, a scheme-less `//user:pw@host` and `identity.default_master` kept their password; `redactEndpointCredentials` rebuilt the URL through `url.URL.String`).
+- Already there: an unreachable API keeps no transport cause (`apiUnreachableError`, `errors.go`; `control_transport_error_test.go` and now `TestAnUnreachableAPIKeepsNoTransportError`). #106's value-receiver `APIError.Format` and `MarshalJSON` (which write a detail object's own `input`/`ctx` as `[omitted]`) are compatible with item 3: they cover the non-intercom routes, where the shared vectors want `Problem` whole; on intercom routes nothing is left to omit.
+- Known limit: `Identity.String` (`identity.go`) still prints `DefaultMaster` with its userinfo, as before; `Summary(false)`, `json.Marshal` of a result and `Map(true)` are redacted. `Identity.GoString` and `Format` reuse `String`.
+- Known limit: a sentence the API writes into `detail` or `message` on an intercom route is kept as sent; only the members `input` and `ctx` are removed, as in the reference.
+
 ## 2026-12-14 — Fixed in 0.17.7: `%d`, `%x`, `json.Marshal` and nested `slog` of an `*APIError` printed a 422's echoed words
 
 Evidence: a probe on `5f434dd` printed `Problem` (`map[errors:[map[input:…]]]`) under `fmt.Sprintf("%d", err)`, under `%+v` of an `APIError` value, and through `json.Marshal(err)`. `log/slog`'s JSON handler did the same for an error nested in a struct (`errors.go` `APIError`: only `Error()` and `GoString` were defined, so non-string verbs and `encoding/json` walked the fields). The API echoes the request in `errors[].input`/`ctx` on every route outside its no-echo list (`thalovant-api` `app/middleware/errors.py` `NO_ECHO_PREFIXES`). Fixed by `(*APIError).Format`, `APIError.String` and `APIError.MarshalJSON` (`withoutEchoedInputs`, `[omitted]`). Tests: `api_error_privacy_test.go` (16 printed forms, `Problem` unchanged, nil and empty cases). Still open, by contract: `Problem` itself keeps `input` and `ctx`, because the shared `api-error-vectors.json` require it (`SUGGESTIONS.md`). The review L5 entry below is narrowed to that.
@@ -20,7 +29,7 @@ Evidence: `go test` before the fix failed `TestSecretBearingTypesRedactUnderEver
 
 ## 2026-11-11 — Intercom (0.16.0): `APIError.Problem` keeps the whole API body (review L5)
 
-The API strips `input` and `ctx` from `/intercom/` errors, so the text does not reach `Problem` today; a regression would. Not in contract section J; proposed in `SUGGESTIONS.md`. Narrowed 2026-12-14 (0.17.7): no `fmt` verb, `slog` or `json.Marshal` of the error prints `input`/`ctx` any more. Only a caller who logs `Problem` itself would.
+Fixed in 0.17.9 for the intercom routes: `apiErrorForRoute` (`control.go`) removes `input` and `ctx` at any depth before `Problem` is made, so a caller who logs `Problem` itself no longer writes an announcement. Every other route keeps the whole body on purpose (the shared vectors require it): `Problem` of a non-intercom 422 can still hold the request as sent, and `fmt`, `slog` and `json.Marshal` of the error omit it (0.17.7).
 
 Test run behind these entries: `go test -count=1 ./...` (Go 1.26, linux/amd64, 2026-11-11): 504 top-level tests, 503 passed, 0 failed, 1 skipped (`TestNoiseInteropAgainstLiveHub`); `gofmt` and `go vet` (linux, windows, darwin) clean.
 
@@ -35,10 +44,6 @@ Test run behind these entries: `go test -count=1 ./...` (Go 1.26, linux/amd64, 2
 ## 2026-11-11 — Intercom (0.16.0), final API: `ListIntercomSpeakers` returns an `IntercomSpeakerList`
 
 It returned `[]IntercomSpeaker`. The list now carries `PolicySynced` and `UnavailableReason` beside the items, as `AnnouncementList` does, so the return type changed (the branch is unreleased; nothing on `main` calls it). `IntercomSpeaker.PolicySynced` is a `*bool` (nil on list items, set on the PATCH answer) and `IntercomDelivery.Detail` is a plain string where the other SDKs have null (`""` is "none").
-
-## 2026-11-11 — Intercom (0.16.0), final API: `APIError.ProblemDetail` does not read `message`
-
-The final intercom problems carry their sentence in `message`; `problemFields` (`errors.go`) reads `detail` only, so `ProblemDetail` is `""` for them (the sentence is in `Problem["message"]` and in `Error()`). Moving that is a shared api-error change for every SDK; proposed in `SUGGESTIONS.md`.
 
 ## 2026-11-11 — Intercom (0.16.0), final API: fixed in this round
 

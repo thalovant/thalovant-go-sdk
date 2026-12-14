@@ -82,7 +82,8 @@ func refusedAPIError(t *testing.T, err error) *APIError {
 	return apiErr
 }
 
-// producedAPIError spells what the error carries the way the vectors do. Go
+// producedAPIError spells what the error carries the way the vectors do
+// ({status, code, detail, fields, problem}). Go
 // has no optional string, so an absent code or detail is "" here and null in
 // every other SDK and in the vectors; no case expects a present-but-empty
 // one, because a blank code or detail is absent by the rules.
@@ -91,10 +92,16 @@ func producedAPIError(apiErr *APIError) map[string]any {
 	if apiErr.Problem != nil {
 		problem = apiErr.Problem
 	}
+	// fields is always a list, empty when the body names none.
+	fields := make([]any, 0, len(apiErr.Fields))
+	for _, name := range apiErr.Fields {
+		fields = append(fields, name)
+	}
 	return map[string]any{
 		"status":  apiErr.StatusCode,
 		"code":    absentIfEmpty(apiErr.Code),
 		"detail":  absentIfEmpty(apiErr.ProblemDetail),
+		"fields":  fields,
 		"problem": problem,
 	}
 }
@@ -104,7 +111,7 @@ func assertAPIErrorMatches(t *testing.T, produced map[string]any, expect map[str
 	if status, _ := expect["status"].(float64); produced["status"] != int(status) {
 		t.Errorf("status = %v, want %v", produced["status"], expect["status"])
 	}
-	for _, field := range []string{"code", "detail", "problem"} {
+	for _, field := range []string{"code", "detail", "fields", "problem"} {
 		if !reflect.DeepEqual(produced[field], expect[field]) {
 			got, _ := json.Marshal(produced[field])
 			want, _ := json.Marshal(expect[field])
@@ -294,8 +301,22 @@ func TestAPIErrorVectorsCoverEveryShapeTheRulesName(t *testing.T) {
 		has["detail over 256"] = has["detail over 256"] || len([]rune(detail)) > maxServerErrorDetail
 		has["line break"] = has["line break"] || strings.Contains(detail, "\n")
 		has["message excludes"] = has["message excludes"] || len(vector.MessageExcludes) > 0
+		// A sentence that is the body's message, not its detail (the intercom
+		// refusals), at the top and inside FastAPI's envelope.
+		_, topDetail := problem["detail"].(string)
+		_, topMessage := problem["message"].(string)
+		has["message sentence"] = has["message sentence"] || (detail != "" && !topDetail && topMessage)
+		nestedBody, _ := problem["detail"].(map[string]any)
+		_, nestedMessage := nestedBody["message"].(string)
+		_, nestedDetailSentence := nestedBody["detail"].(string)
+		has["message sentence in the envelope"] = has["message sentence in the envelope"] || (detail != "" && nestedMessage && !nestedDetailSentence)
+		// fields: names, and a list at the top that names nothing.
+		names, _ := expect["fields"].([]any)
+		has["fields"] = has["fields"] || len(names) > 0
+		topFields, topIsList := problem["fields"].([]any)
+		has["empty fields list"] = has["empty fields list"] || (topIsList && len(topFields) == 0)
 	}
-	for _, shape := range []string{"no problem", "code without detail", "detail without code", "nested detail", "detail list", "detail over 256", "line break", "message excludes"} {
+	for _, shape := range []string{"no problem", "code without detail", "detail without code", "nested detail", "detail list", "detail over 256", "line break", "message excludes", "message sentence", "message sentence in the envelope", "fields", "empty fields list"} {
 		if !has[shape] {
 			t.Errorf("no vector covers %s", shape)
 		}

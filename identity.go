@@ -353,7 +353,7 @@ func (i Identity) SupportsProtocol(protocol HubProtocol) bool {
 func (i Identity) Summary() map[string]any {
 	summary := map[string]any{
 		"site_id":        i.SiteID,
-		"default_master": i.DefaultMaster,
+		"default_master": redactURLUserinfo(i.DefaultMaster),
 		"default_port":   i.DefaultPort,
 		"default_path":   i.DefaultPath,
 	}

@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.17.9 — Unreleased
+
+Parity with Python 0.14.2 (reference digest `1c4d9d53a07d`, Python `4c1bf61`; its `docs/0.14.2-porting.md`, #122, #124 and #126). The release workflow bumps `VERSION` and `version.go`.
+
+- `APIError.ProblemDetail` falls back to the body's `message`: the body's `detail` string, else the `detail` string inside an object `detail`, else the body's `message`, else the `message` inside an object `detail`. The intercom refusals (`urgent_scope_required`, `intercom_urgent_busy`, ...) carry their sentence there. A `detail` sentence still wins.
+- `APIError.Fields` is the string entries of the body's `fields` list **even when it names nothing**: an empty list at the top wins over a `fields` list inside an object `detail`. Before, a top list with no strings let the inner one through.
+- On every route under `/v1/hubs/{id}/intercom` the error body is stripped of every member named `input` or `ctx`, at any depth, before the error, its display line and its `Problem` are made (`apiErrorForRoute` in `control.go`). Other routes keep the whole body. `Problem` on an intercom error therefore no longer holds an announcement's text, a room or a group a person named; `Code`, `ProblemDetail`, `RetryAfter` and the typed kinds are unchanged.
+- `NativeSignIn.CodeFrom` compares the callback's port with the redirect URI's, the scheme's default (80 for http, 443 for https) when none is written: `https://host:443/cb` and `https://host/cb` are one address, `http://127.0.0.1:41235/cb` is not `http://127.0.0.1:41234/cb`. A callback that reached another port was not answered by the listener that was asked.
+- `Summary(false)` (and `json.Marshal` of a `BootstrapIdentityResult`) strips `user:password@` from every URL string in `identity.default_master`, `selected_endpoint`, the `hub` and `client` maps (at any depth) and the identity's `data_plane_endpoints`, including a value that does not parse and a scheme-less `//user:pw@host`. Only the userinfo is cut (`redactURLUserinfo` in `redaction.go`): the host is kept as written (IPv6 brackets, a port that is no number, an empty host, the query and the fragment), and a credential-free URL keeps its spelling, trailing slash included. `Identity.Summary()` no longer returns `default_master` with its userinfo; `BootstrapIdentityResult.Summary(true)` still does. `HubDataPlaneEndpoints.Map(true)` no longer trims a trailing `/`.
+- Already there, now with a test: an API that never answered keeps no transport error (`apiUnreachableError` unwraps to `ErrAPI`, `ErrAPIUnreachable` and `ErrConnection` only).
+- `testdata/api-error-vectors.json` is re-vendored byte for byte from the reference (every case now expects `{status, code, detail, fields, problem}`, plus two intercom cases for the `message` sentence).
+- Evidence: `parity_0_14_2_test.go`, `api_error_vectors_test.go`, `chat_apps_test.go` (`TestProblemFieldNamesFollowTheCodeRules`).
+
 ## 0.17.7 — Unreleased
 
 An API error no longer prints what a 422 echoed back from the request. Found by the parity audit of 2026-12-14 (Python digest `e1c20e173380`). `%v`, `%+v`, `%s`, `%q` and `%#v` were already clean, but `fmt.Sprintf("%d", err)` and `%x` walked `*APIError`'s fields. So did printing an `APIError` value, `json.Marshal(err)`, and `log/slog`'s JSON handler for an error nested in a struct, map or slice. All of them wrote `Problem`, whose validation entries carry a person's words in `input` and `ctx`. No exported signature changes.
