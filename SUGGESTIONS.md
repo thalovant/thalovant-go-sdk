@@ -1,11 +1,5 @@
 # Suggestions
 
-## Scrub `input` and `ctx` from `Problem` itself, once the reference does
-
-- **Problem:** `APIError.Problem` keeps the whole API body. Since 0.17.7 no `fmt` verb, `slog` or `json.Marshal` prints the echoed `input`/`ctx`, but a caller who logs `Problem` itself still writes a person's words. Every route outside the API's no-echo list echoes them in a 422 (`thalovant-api` `app/middleware/errors.py`). An intercom regression would add the announcement text (review L5).
-- **Proposal:** when the Python reference changes `api-error-vectors.json` to drop or mark `input`/`ctx` in `problem` (its `fix/intercom-problem-privacy` work), re-vendor the vectors and apply `withoutEchoedInputs` (`errors.go`) where `Problem` is set. Doing it first would fail the parity gate's vector check.
-- **Impact:** medium. Defence in depth for every 422.
-
 ## `ai_disclosure`, notifications and fleet devices
 
 - **Problem:** the API sends `ai_disclosure` on sign-in token answers (contract 14) and has `/v1/notifications` and `/v1/fleet/devices`. No SDK covers them, the reference included (2026-12-14 audit).
@@ -17,12 +11,6 @@
 - **Problem:** the API counts the 280 characters after NFC; this SDK counts as sent (no normaliser in the standard library, `golang.org/x/text` is not a dependency), so a decomposed text can be refused locally that the API accepts.
 - **Proposal:** either add `golang.org/x/text/unicode/norm` (one more module in the supply chain, already an indirect neighbour of `golang.org/x/net`) or drop the local count and let the API's 422 decide.
 - **Impact:** low effort; closes the one place the Go rule is stricter than the reference.
-
-## `ProblemDetail` does not read `message`
-
-- **Problem:** the final intercom problems carry their sentence in `message`; `ProblemDetail` reads `detail` only, so it is `""` for them.
-- **Proposal:** fall back to `message` when `detail` is absent, in every SDK at once, with a case in `api-error-vectors.json` (a shared-vector change, so a coordinated round).
-- **Impact:** low effort; touches every consumer's error type.
 
 ## Shared intercom vectors
 

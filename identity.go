@@ -88,13 +88,13 @@ func (i Identity) String() string {
 	if i.MQTT != nil {
 		mqtt = i.MQTT.String()
 	}
-	// Map(true) strips any embedded userinfo from the endpoint URLs so a
-	// data-plane endpoint like https://user:pass@host cannot leak its
-	// credentials through %v/%s/%+v.
+	// Map(true) and redactURLUserinfo strip any embedded userinfo from the
+	// endpoint URLs and from DefaultMaster so a URL like https://user:pass@host
+	// cannot leak its credentials through %v/%s/%+v.
 	return fmt.Sprintf(
 		"Identity{AccessKey:%s Password:%s SiteID:%q DefaultMaster:%q DefaultPort:%d DefaultPath:%q PublicKey:%q DataPlaneEndpoints:%+v Protocols:%+v MQTT:%s}",
 		redactSecret(i.AccessKey), redactSecret(i.Password),
-		i.SiteID, i.DefaultMaster, i.DefaultPort, i.DefaultPath, i.PublicKey,
+		i.SiteID, redactURLUserinfo(i.DefaultMaster), i.DefaultPort, i.DefaultPath, i.PublicKey,
 		i.DataPlaneEndpoints.Map(true), i.Protocols, mqtt,
 	)
 }
@@ -353,7 +353,7 @@ func (i Identity) SupportsProtocol(protocol HubProtocol) bool {
 func (i Identity) Summary() map[string]any {
 	summary := map[string]any{
 		"site_id":        i.SiteID,
-		"default_master": i.DefaultMaster,
+		"default_master": redactURLUserinfo(i.DefaultMaster),
 		"default_port":   i.DefaultPort,
 		"default_path":   i.DefaultPath,
 	}

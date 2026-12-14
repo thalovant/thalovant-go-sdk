@@ -6,6 +6,7 @@ import (
 	"io"
 	"log/slog"
 	"net/url"
+	"regexp"
 	"strconv"
 	"strings"
 )
@@ -33,18 +34,49 @@ func writeRedacted(state fmt.State, verb rune, plain string, goSyntax string) {
 	}
 }
 
+// urlAuthority is the start of a URL with a scheme (https://user:pw@host) or of
+// a scheme-less network-path reference (//user:pw@host): its marker, and the
+// authority up to the first "/", "?" or "#".
+var urlAuthority = regexp.MustCompile(`^([ \t\r\n]*(?:[A-Za-z][A-Za-z0-9+.-]*:[/\\]+|//))([^/\\?#]*)`)
+
 // redactURLUserinfo strips user:password@ from a string that is a URL carrying
-// it, for display. Any other string is returned as it is.
+// it, for display, and nothing else.
+//
+// Only the userinfo is cut out of the authority (everything up to its last
+// "@"), so the host is kept as written: an IPv6 address keeps its brackets,
+// and a port that is no number, or an empty host, does not make the value
+// unparseable and so unredacted ("user:pw@:8443" loses "user:pw@" too). The
+// path, the query and the fragment are kept as written. A URL has a scheme or
+// is a scheme-less "//" reference; any other string, and a URL with no
+// userinfo, is returned exactly as it was given, so a credential-free URL
+// keeps its spelling (no trailing-slash churn). It matches
+// thalovant-python-sdk 0.14.2's _redact_credentials.
 func redactURLUserinfo(value string) string {
-	if !strings.Contains(value, "://") || !strings.Contains(value, "@") {
-		return value
+	if cut, ok := cutURLUserinfo(value); ok {
+		return cut
 	}
-	parsed, err := url.Parse(value)
-	if err != nil || parsed.User == nil {
-		return value
+	// The WHATWG URL parser drops every tab and newline, so "ht\ttps://user:pw@host"
+	// is a URL with userinfo there: read the copy without them too.
+	if squeezed := strings.NewReplacer("\t", "", "\n", "", "\r", "").Replace(value); squeezed != value {
+		if cut, ok := cutURLUserinfo(squeezed); ok {
+			return cut
+		}
 	}
-	parsed.User = nil
-	return parsed.String()
+	return value
+}
+
+// cutURLUserinfo removes the userinfo of value's authority; ok is false when
+// it has none.
+func cutURLUserinfo(value string) (string, bool) {
+	match := urlAuthority.FindStringSubmatch(value)
+	if match == nil {
+		return "", false
+	}
+	at := strings.LastIndex(match[2], "@")
+	if at < 0 {
+		return "", false
+	}
+	return match[1] + match[2][at+1:] + value[len(match[0]):], true
 }
 
 // redactAuthorizationState replaces the state query parameter of an

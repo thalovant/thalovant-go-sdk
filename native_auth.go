@@ -244,14 +244,34 @@ func requireSecureTokenExchange(apiURL string) error {
 		ErrAPI, parsed.Hostname())
 }
 
+// sameTarget reports whether got is the address expected names: the same
+// scheme, host, port and path. A port the scheme makes the default (80 for
+// http, 443 for https) is the same port written out or left out; a callback
+// that reached another port was not answered by the listener that was asked.
 func sameTarget(got *url.URL, expected string) bool {
 	want, err := url.Parse(expected)
 	if err != nil {
 		return false
 	}
 	return strings.EqualFold(got.Scheme, want.Scheme) &&
-		strings.EqualFold(got.Host, want.Host) &&
+		strings.EqualFold(got.Hostname(), want.Hostname()) &&
+		effectivePort(got) == effectivePort(want) &&
 		strings.TrimRight(got.Path, "/") == strings.TrimRight(want.Path, "/")
+}
+
+// effectivePort is the port a URL names, or its scheme's default when it names
+// none ("" for a scheme with no default).
+func effectivePort(value *url.URL) string {
+	if port := value.Port(); port != "" {
+		return port
+	}
+	switch strings.ToLower(value.Scheme) {
+	case "http":
+		return "80"
+	case "https":
+		return "443"
+	}
+	return ""
 }
 
 // requireSafeDashboard refuses to hand the authorization request to a

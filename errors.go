@@ -471,8 +471,11 @@ type APIError struct {
 	// a code that is not a string or is only whitespace is no code.
 	Code string
 	// ProblemDetail is the API's whole sentence, exactly as sent: never
-	// trimmed, collapsed or shortened, unlike Detail. It is read the same way
-	// as Code, from the body's "detail" member; "" when the body has none.
+	// trimmed, collapsed or shortened, unlike Detail. It is the body's
+	// "detail" string, else the "detail" string inside an object "detail",
+	// else the body's "message", else the "message" inside an object "detail"
+	// (the intercom refusals carry their sentence in "message"); "" when the
+	// body has none. A "detail" sentence wins over a "message".
 	ProblemDetail string
 	// Problem is the whole error body decoded, when it is a JSON object: the
 	// Problem+JSON document every API refusal is. A structured field is
@@ -487,9 +490,9 @@ type APIError struct {
 	// Fields names what a refusal is about: the settings or secrets a chat
 	// app refused (bridge_settings_invalid, bridge_secrets_invalid, the
 	// bridge_url_* codes), by name, never by value. It is read from the
-	// body's "fields" member, or from inside a "detail" member that is itself
-	// an object, like Code; only string entries are kept. nil when the body
-	// names none.
+	// body's "fields" list, even one that names nothing, or, when the body has
+	// no such list at the top, from inside a "detail" member that is itself an
+	// object; only string entries are kept. nil when the body names none.
 	Fields []string
 	// RetryAfter is how long the API asked the caller to wait before trying
 	// again, when it said; 0 otherwise. It is read from the body's
@@ -1203,33 +1206,40 @@ func problemFields(problem map[string]any) (code string, detail string) {
 	if code == "" {
 		code = problemText(nested["code"])
 	}
-	detail = problemText(problem["detail"])
-	if detail == "" {
-		detail = problemText(nested["detail"])
+	// The sentence: the body's detail, else the detail inside an object detail,
+	// else the body's message, else the message inside an object detail. The
+	// intercom refusals (urgent_scope_required, intercom_urgent_busy, ...) carry
+	// theirs in message; a detail sentence still wins.
+	for _, sentence := range []any{problem["detail"], nested["detail"], problem["message"], nested["message"]} {
+		if detail = problemText(sentence); detail != "" {
+			break
+		}
 	}
 	return code, detail
 }
 
 // problemFieldNames reads the names a refusal is about out of an API error
-// body: its "fields" list, or, when the body has none, the "fields" list
-// inside a "detail" that is itself an object. Only string entries count; a
-// list with none is no list.
+// body: the string entries of its "fields" list, even a list that names
+// nothing (the API said none, so the answer is none); only when the body has
+// no such list at the top, the string entries of the "fields" list inside a
+// "detail" that is itself an object.
 func problemFieldNames(problem map[string]any) []string {
 	if problem == nil {
 		return nil
 	}
 	nested, _ := problem["detail"].(map[string]any)
 	for _, source := range []map[string]any{problem, nested} {
-		list, _ := source["fields"].([]any)
+		list, isList := source["fields"].([]any)
+		if !isList {
+			continue
+		}
 		var names []string
 		for _, entry := range list {
 			if name, ok := entry.(string); ok {
 				names = append(names, name)
 			}
 		}
-		if len(names) > 0 {
-			return names
-		}
+		return names
 	}
 	return nil
 }

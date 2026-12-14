@@ -1,7 +1,19 @@
 # FAQ
 
 ## Can logging an `*APIError` write what the person typed or said?
-Not since 0.17.7. On most routes, a 422 from the API echoes the request in `errors[].input` and `ctx`. Every `fmt` verb on the error prints the `Error()` line, `%#v` prints `GoString`, and `json.Marshal` (and so `log/slog`'s JSON handler, also for an error nested in a struct) writes those members as `[omitted]`. `Problem` still holds the whole body, so do not log `Problem` itself. Read `Code`, `ProblemDetail` and `Fields`.
+Not since 0.17.7. On most routes, a 422 from the API echoes the request in `errors[].input` and `ctx`. Every `fmt` verb on the error prints the `Error()` line, `%#v` prints `GoString`, and `json.Marshal` (and so `log/slog`'s JSON handler, also for an error nested in a struct) writes those members as `[omitted]`. `Problem` still holds the whole body, so do not log `Problem` itself (on an intercom route it holds no `input` or `ctx`: they are removed before the error is made, since 0.17.9). Read `Code`, `ProblemDetail` and `Fields`.
+
+## `ProblemDetail` is empty but the intercom refusal has a sentence. Where is it?
+Since 0.17.9 `ProblemDetail` reads the body's `message` when there is no `detail` sentence, at the top and then inside an object `detail`: `urgent_scope_required` and `intercom_urgent_busy` carry theirs there. A `detail` sentence still wins. `Error()` still prints the bounded line.
+
+## `Fields` is empty although an object `detail` lists some. Why?
+A `fields` list at the top of the body wins even when it names nothing (the API said none). The list inside an object `detail` is read only when the top has no list.
+
+## Does a sign-in callback on another port count?
+No. `NativeSignIn.CodeFrom` matches scheme, host, port and path. A default port (80 for http, 443 for https) written out or left out is the same address; `127.0.0.1:41235` is not `127.0.0.1:41234`.
+
+## Does `Summary(false)` show a password written in a hub URL?
+No (0.17.9). `user:password@` is cut from every URL string in `default_master`, `selected_endpoint`, `data_plane_endpoints` and the `hub` and `client` maps, also from a value that does not parse and from `//user:pw@host`. The host is kept as written, the query and the fragment too. `Summary(true)` keeps every URL as written. `Identity.String` (so `%v`, `%+v`, `%#v` and `slog`) prints `default_master` the same way; `json.Marshal(Identity)` is the identity-file form and keeps it as stored.
 
 ## How do I show who a program is signed in as?
 `cp.GetProfile(ctx)` reads `GET /v1/users/profile` and returns the account (`id`, `email`, `display_name`, `role`, `plan`, `scopes`). It works with an API token, and a 401 matches `ErrAuth`.

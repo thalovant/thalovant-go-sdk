@@ -1036,7 +1036,7 @@ func (c *ControlPlane) controlIntoHeader(ctx context.Context, method, path strin
 		return nil, err
 	}
 	if status < 200 || status > 299 {
-		return nil, apiErrorFromResponse(status, raw, header)
+		return nil, apiErrorForRoute(path, status, raw, header)
 	}
 	if err := json.Unmarshal(raw, out); err != nil {
 		return nil, &APIError{StatusCode: status, Detail: "invalid JSON response"}

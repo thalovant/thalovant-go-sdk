@@ -302,11 +302,8 @@ func replaceAnyPrefix(value string, replacements map[string]string) string {
 	return value
 }
 
+// redactEndpointCredentials is the endpoint without its user:password@, the
+// host kept as written (see redactURLUserinfo).
 func redactEndpointCredentials(endpoint string) string {
-	parsed, err := url.Parse(endpoint)
-	if err != nil {
-		return endpoint
-	}
-	parsed.User = nil
-	return strings.TrimRight(parsed.String(), "/")
+	return redactURLUserinfo(endpoint)
 }
