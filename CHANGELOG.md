@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.17.7 — Unreleased
+
+An API error no longer prints what a 422 echoed back from the request. Found by the parity audit of 2026-12-14 (Python digest `e1c20e173380`). `%v`, `%+v`, `%s`, `%q` and `%#v` were already clean, but `fmt.Sprintf("%d", err)` and `%x` walked `*APIError`'s fields. So did printing an `APIError` value, `json.Marshal(err)`, and `log/slog`'s JSON handler for an error nested in a struct, map or slice. All of them wrote `Problem`, whose validation entries carry a person's words in `input` and `ctx`. No exported signature changes.
+
+- `*APIError` implements `Format`: every verb prints the line `Error()` prints, and `%#v` prints `GoString`. `%v` of a nil `*APIError` is `<nil>`, as before.
+- `APIError` (the value) implements `String`, so a value prints the same line.
+- `APIError` implements `MarshalJSON`: the field names `encoding/json` always used, with each validation error's `input` and `ctx` (in a `detail` or `errors` list, and inside an object `detail`) written as `[omitted]`. `Problem` itself keeps the whole body. The shared `api-error-vectors.json` require it, and scrubbing it there starts in the Python reference.
+- `ControlPlane.GetProfile(ctx)` (new): `GET /v1/users/profile`. Returns the account inside the API's `data` (`id`, `email`, `display_name`, `role`, `plan`, `scopes` ...), or the whole answer when there is no `data` object. This is the Python reference's `get_profile()`.
+- Evidence: `api_error_privacy_test.go`.
+
 ## 0.17.5
 
 Security: the WebSocket client masked its frames with a key from a non-cryptographic generator (GO-2026-6278, GHSA-w67g-5rqw-f597, in gorilla/websocket v1.5.3). gorilla/websocket moves to `v1.5.4-0.20240701034025-d67f41855da4`, upstream's fix commit "Use crypto/rand for mask key": no tagged gorilla release contains it yet (v1.5.3 is the latest tag). No SDK API changes.

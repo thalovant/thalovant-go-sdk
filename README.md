@@ -85,7 +85,14 @@ These topics have no counterpart on the documentation page, so a short version s
   (`errors.Is(err, thalovant.ErrAPI)`). Read `StatusCode`, `Code`, `ProblemDetail`
   (the API's whole sentence), `Fields` (the settings or secrets a refusal names) and `Problem`
   (the whole JSON error body as a `map[string]any`)
-  from the error itself; `Error()` is a shortened display line.
+  from the error itself; `Error()` is a shortened display line. Printing the error with any `fmt`
+  verb, `log/slog` or `json.Marshal` never writes what a 422 echoed back from the request: each
+  validation error's `input` and `ctx` is written as `[omitted]`. `Problem` itself still holds them,
+  so do not log `Problem` whole. On a 429, `errors.Is(err, thalovant.ErrRateLimited)` is true and
+  `RetryAfter` says how long to wait.
+- **Who is signed in.** `GetProfile(ctx)` returns the account (`GET /v1/users/profile`): `id`,
+  `email`, `display_name`, `role`, `plan`, `scopes` and the rest the API sends. It works with an
+  API token, so a program can show who it is signed in as.
 - **Hub refusals.** A refusal ends an ask at once instead of at its deadline. Use `errors.As`
   with `*thalovant.PolicyDeniedError` (`Code`, `Quota`, `Allowed`, `DeniedType`) and
   `*thalovant.UnansweredError` (`Said`); `errors.Is(err, thalovant.ErrTimeout)` covers a late hub.

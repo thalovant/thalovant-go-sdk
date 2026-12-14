@@ -1,10 +1,16 @@
 # Suggestions
 
-## Scrub `input` and `ctx` from `Problem` on intercom calls
+## Scrub `input` and `ctx` from `Problem` itself, once the reference does
 
-- **Problem:** `APIError.Problem` keeps the whole API body; a regression in the API's error middleware would put the announcement text there (review L5).
-- **Proposal:** in `Announce`, drop `input` and `ctx` from `Problem` before returning.
-- **Impact:** low; defence in depth.
+- **Problem:** `APIError.Problem` keeps the whole API body. Since 0.17.7 no `fmt` verb, `slog` or `json.Marshal` prints the echoed `input`/`ctx`, but a caller who logs `Problem` itself still writes a person's words. Every route outside the API's no-echo list echoes them in a 422 (`thalovant-api` `app/middleware/errors.py`). An intercom regression would add the announcement text (review L5).
+- **Proposal:** when the Python reference changes `api-error-vectors.json` to drop or mark `input`/`ctx` in `problem` (its `fix/intercom-problem-privacy` work), re-vendor the vectors and apply `withoutEchoedInputs` (`errors.go`) where `Problem` is set. Doing it first would fail the parity gate's vector check.
+- **Impact:** medium. Defence in depth for every 422.
+
+## `ai_disclosure`, notifications and fleet devices
+
+- **Problem:** the API sends `ai_disclosure` on sign-in token answers (contract 14) and has `/v1/notifications` and `/v1/fleet/devices`. No SDK covers them, the reference included (2026-12-14 audit).
+- **Proposal:** port them after the Python reference adds them with vectors. `ai_disclosure` comes first.
+- **Impact:** medium for apps that must show the disclosure.
 
 ## NFC-normalise the announcement text
 

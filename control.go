@@ -581,6 +581,22 @@ func (c *ControlPlane) GetAnalyticsOverview(ctx context.Context, opts AnalyticsO
 	return c.request(ctx, http.MethodGet, endpoint, nil, nil, true)
 }
 
+// GetProfile returns the signed-in account (GET /v1/users/profile): id,
+// email, display_name, role, plan, scopes and the rest the API sends. The API
+// wraps it in "data"; this returns what is inside, or the whole answer when it
+// has no "data" object. It works with an API token as well as a session, so a
+// program can show who it is signed in as.
+func (c *ControlPlane) GetProfile(ctx context.Context) (map[string]any, error) {
+	body, err := c.request(ctx, http.MethodGet, "/v1/users/profile", nil, nil, true)
+	if err != nil {
+		return nil, err
+	}
+	if profile, ok := body["data"].(map[string]any); ok {
+		return profile, nil
+	}
+	return body, nil
+}
+
 func (c *ControlPlane) GetHub(ctx context.Context, hubID string) (map[string]any, error) {
 	return c.request(ctx, http.MethodGet, "/v1/hubs/"+url.PathEscape(hubID), nil, nil, true)
 }

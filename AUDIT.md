@@ -1,3 +1,11 @@
+## 2026-12-14 — Fixed in 0.17.7: `%d`, `%x`, `json.Marshal` and nested `slog` of an `*APIError` printed a 422's echoed words
+
+Evidence: a probe on `5f434dd` printed `Problem` (`map[errors:[map[input:…]]]`) under `fmt.Sprintf("%d", err)`, under `%+v` of an `APIError` value, and through `json.Marshal(err)`. `log/slog`'s JSON handler did the same for an error nested in a struct (`errors.go` `APIError`: only `Error()` and `GoString` were defined, so non-string verbs and `encoding/json` walked the fields). The API echoes the request in `errors[].input`/`ctx` on every route outside its no-echo list (`thalovant-api` `app/middleware/errors.py` `NO_ECHO_PREFIXES`). Fixed by `(*APIError).Format`, `APIError.String` and `APIError.MarshalJSON` (`withoutEchoedInputs`, `[omitted]`). Tests: `api_error_privacy_test.go` (16 printed forms, `Problem` unchanged, nil and empty cases). Still open, by contract: `Problem` itself keeps `input` and `ctx`, because the shared `api-error-vectors.json` require it (`SUGGESTIONS.md`). The review L5 entry below is narrowed to that.
+
+## 2026-12-14 — Parity audit: on par with the Python reference; `GetProfile` was the one missing route
+
+`check-sdk-parity.py --workspace … --consumer thalovant-go-sdk` (Python `origin/main` `2d5a1bc`, digest `e1c20e173380`) verified every capability with nothing planned. The route comparison found `GET /v1/users/profile` (`get_profile`) missing. It is now `GetProfile` (`control.go`), tested in `api_error_privacy_test.go`. Not in any SDK, the reference included: `/v1/notifications`, `/v1/fleet/*`, board logs, firmware, device control, and `ai_disclosure` on token answers (`SmartGic/audit/SDK_PARITY_2026-12-14.md`).
+
 ## 2026-11-15 — Fixed in 0.17.2: secrets printed by `fmt`, `slog` and `json` of a create result
 
 Evidence: `go test` before the fix failed `TestSecretBearingTypesRedactUnderEveryVerb` for `BootstrapIdentityResult` (`%v` through `Client["initial_identify"]`, `control.go` `CreateClientIdentity`), `Identity` and `MqttBrokerCredentials` (`%#v`, `%d`, slog JSON; `identity.go`), `ControlPlane` (`%#v`), `NativeSignIn` and `ClientContextOptions`. All are now redacted by `redaction.go`. Still by design: `json.Marshal(Identity)` and `json.Marshal(MqttBrokerCredentials)` carry the real values (identity file and wire form); the exported fields and `Summary(true)` reveal on request; `Client`/`Hub` are plain maps, so `fmt.Println(result.Client)` prints what the API sent (`initial_identify`): print the result, not its raw map.
@@ -8,7 +16,7 @@ Evidence: `go test` before the fix failed `TestSecretBearingTypesRedactUnderEver
 
 ## 2026-11-11 — Intercom (0.16.0): `APIError.Problem` keeps the whole API body (review L5)
 
-The API strips `input` and `ctx` from `/intercom/` errors, so the text does not reach `Problem` today; a regression would. Not in contract section J; proposed in `SUGGESTIONS.md`.
+The API strips `input` and `ctx` from `/intercom/` errors, so the text does not reach `Problem` today; a regression would. Not in contract section J; proposed in `SUGGESTIONS.md`. Narrowed 2026-12-14 (0.17.7): no `fmt` verb, `slog` or `json.Marshal` of the error prints `input`/`ctx` any more. Only a caller who logs `Problem` itself would.
 
 Test run behind these entries: `go test -count=1 ./...` (Go 1.26, linux/amd64, 2026-11-11): 504 top-level tests, 503 passed, 0 failed, 1 skipped (`TestNoiseInteropAgainstLiveHub`); `gofmt` and `go vet` (linux, windows, darwin) clean.
 

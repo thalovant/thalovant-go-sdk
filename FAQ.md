@@ -1,5 +1,11 @@
 # FAQ
 
+## Can logging an `*APIError` write what the person typed or said?
+Not since 0.17.7. On most routes, a 422 from the API echoes the request in `errors[].input` and `ctx`. Every `fmt` verb on the error prints the `Error()` line, `%#v` prints `GoString`, and `json.Marshal` (and so `log/slog`'s JSON handler, also for an error nested in a struct) writes those members as `[omitted]`. `Problem` still holds the whole body, so do not log `Problem` itself. Read `Code`, `ProblemDetail` and `Fields`.
+
+## How do I show who a program is signed in as?
+`cp.GetProfile(ctx)` reads `GET /v1/users/profile` and returns the account (`id`, `email`, `display_name`, `role`, `plan`, `scopes`). It works with an API token, and a 401 matches `ErrAuth`.
+
 ## Is intercom a safety system, and why is there no `Intercom()` method?
 It is announce-only text spoken by each speaker's own text-to-speech, and **not a certified safety system**: it does not replace smoke or CO alarms, medical alert devices or emergency services. The mesh already has an `intercom` frame, so the HTTP calls are `Announce`, `GetAnnouncement`, `ListAnnouncements` and `*Intercom*`. The API does not store the text (a keyed hash and the length only), and intercom does not record or store speech; while an alert sounds it only checks whether a reply is an acknowledgement.
 
