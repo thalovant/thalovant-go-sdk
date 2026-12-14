@@ -1,11 +1,5 @@
 # Suggestions
 
-## Redact `DefaultMaster` in `Identity.String`
-
-- **Problem:** `Identity.String`, `GoString` and `Format` (`identity.go`) print `DefaultMaster` as stored, so a hub URL written `https://user:pw@host` reaches a log line through `%v`, while `Summary(false)` strips it since 0.17.9. Python redacts the endpoint in `__repr__` but not `default_master`.
-- **Proposal:** call `redactURLUserinfo(i.DefaultMaster)` in `Identity.String`, and ask the reference to do the same in its `__repr__`.
-- **Impact:** low effort; closes the one printed form that still shows userinfo.
-
 ## `ai_disclosure`, notifications and fleet devices
 
 - **Problem:** the API sends `ai_disclosure` on sign-in token answers (contract 14) and has `/v1/notifications` and `/v1/fleet/devices`. No SDK covers them, the reference included (2026-12-14 audit).

@@ -37,7 +37,7 @@ func writeRedacted(state fmt.State, verb rune, plain string, goSyntax string) {
 // urlAuthority is the start of a URL with a scheme (https://user:pw@host) or of
 // a scheme-less network-path reference (//user:pw@host): its marker, and the
 // authority up to the first "/", "?" or "#".
-var urlAuthority = regexp.MustCompile(`^((?:[A-Za-z][A-Za-z0-9+.-]*:)?//)([^/?#]*)`)
+var urlAuthority = regexp.MustCompile(`^([ \t\r\n]*(?:[A-Za-z][A-Za-z0-9+.-]*:[/\\]+|//))([^/\\?#]*)`)
 
 // redactURLUserinfo strips user:password@ from a string that is a URL carrying
 // it, for display, and nothing else.
@@ -52,15 +52,31 @@ var urlAuthority = regexp.MustCompile(`^((?:[A-Za-z][A-Za-z0-9+.-]*:)?//)([^/?#]
 // keeps its spelling (no trailing-slash churn). It matches
 // thalovant-python-sdk 0.14.2's _redact_credentials.
 func redactURLUserinfo(value string) string {
+	if cut, ok := cutURLUserinfo(value); ok {
+		return cut
+	}
+	// The WHATWG URL parser drops every tab and newline, so "ht\ttps://user:pw@host"
+	// is a URL with userinfo there: read the copy without them too.
+	if squeezed := strings.NewReplacer("\t", "", "\n", "", "\r", "").Replace(value); squeezed != value {
+		if cut, ok := cutURLUserinfo(squeezed); ok {
+			return cut
+		}
+	}
+	return value
+}
+
+// cutURLUserinfo removes the userinfo of value's authority; ok is false when
+// it has none.
+func cutURLUserinfo(value string) (string, bool) {
 	match := urlAuthority.FindStringSubmatch(value)
 	if match == nil {
-		return value
+		return "", false
 	}
 	at := strings.LastIndex(match[2], "@")
 	if at < 0 {
-		return value
+		return "", false
 	}
-	return match[1] + match[2][at+1:] + value[len(match[0]):]
+	return match[1] + match[2][at+1:] + value[len(match[0]):], true
 }
 
 // redactAuthorizationState replaces the state query parameter of an

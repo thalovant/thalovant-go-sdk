@@ -1,10 +1,27 @@
 ## 2026-12-14 — Parity with Python 0.14.2 (reference digest `1c4d9d53a07d`); version 0.17.9 by the release workflow
 
-Ported `docs/0.14.2-porting.md` and Python #124/#126 (Python `4c1bf61`; `contracts/sdk-parity.json` "reference" read from `origin/main` first, it had not moved). Of the six items, five were missing and one was there: `detail` falls back to `message` (`errors.go` `problemFields`), `fields` with an empty top list winning (`problemFieldNames`), intercom errors drop `input`/`ctx` at any depth (`control.go` `apiErrorForRoute`, used by `request`, `controlInto`, `controlIntoHeader`), the native sign-in callback's default port (`native_auth.go` `sameTarget`) and `user:password@` redaction that keeps the host as written (`redaction.go` `redactURLUserinfo`, now also behind `redactEndpointCredentials` and `Identity.Summary`'s `default_master`). Already there: an unreachable API keeps no transport cause (`apiUnreachableError`); a test was added. `testdata/api-error-vectors.json` re-vendored byte for byte; `contracts/sdk-parity.json` acknowledges the new digest with refreshed hashes; `contracts/conformance-results.json` regenerated with `THALOVANT_CONFORMANCE_OUT`. `VERSION` and `version.go` are left to the Auto Release workflow, as for 0.17.7.
+Ported `docs/0.14.2-porting.md` and Python #124/#126 (Python `4c1bf61`; `contracts/sdk-parity.json` "reference" read from `origin/main` first, it had not moved). Of the six items, five were missing and one was there: `detail` falls back to `message` (`errors.go` `problemFields`), `fields` with an empty top list winning (`problemFieldNames`), intercom errors drop `input`/`ctx` at any depth (`control.go` `apiErrorForRoute`, used by `request`, `controlInto`, `controlIntoHeader`), the native sign-in callback's default port (`native_auth.go` `sameTarget`) and `user:password@` redaction that keeps the host as written (`redaction.go` `redactURLUserinfo`, now also behind `redactEndpointCredentials` and `Identity.Summary`'s `default_master`). Follow-up the same day (coordinator request): `Identity.String` redacts `DefaultMaster` (`identity.go`), and the lenient URL spellings were tested against `net/url.Parse` (only an upper-case scheme reads userinfo; covered). Already there: an unreachable API keeps no transport cause (`apiUnreachableError`); a test was added. `testdata/api-error-vectors.json` re-vendored byte for byte; `contracts/sdk-parity.json` acknowledges the new digest with refreshed hashes; `contracts/conformance-results.json` regenerated with `THALOVANT_CONFORMANCE_OUT`. `VERSION` and `version.go` are left to the Auto Release workflow, as for 0.17.7.
 
 Verification: `gofmt -l .` empty; `go vet ./...` clean; `go test -count=1 -p 4 ./...` passed (97 s, Go 1.26.11 linux/amd64). `python3 -I scripts/check-sdk-parity.py --workspace <scratch> --consumer thalovant-go-sdk`, run from a `git archive` of Python `origin/main` (`4c1bf61`), printed "SDK parity reference and thalovant-go-sdk acceptance records verified". Not verified against a live API or on Windows and macOS (CI).
 
 Transparency Report: AI model Claude Sonnet 5.5. Actions: read the porting note, the Node worked example (thalovant-node-sdk PR 123) and the Go code; wrote the six changes, `parity_0_14_2_test.go`, the vector and `fields` test changes, the parity record and these notes. Oversight: none yet; PR review and CI pending.
+
+## 2026-12-14 - `Identity.String` redacts `DefaultMaster`; the redaction reads lenient spellings
+
+`Identity.String` (and `GoString`, `%v`) printed `DefaultMaster` as stored; it now goes through `redactURLUserinfo`.
+The authority pattern (`redaction.go`) allows leading whitespace and one slash or backslashes after the scheme, and a
+copy without tabs and newlines is tried too: the gaps CodeRabbit found in the Node and .NET ports of the same change.
+
+Verification: `go test -count=1 -p 4 ./...` passes; new cases for leading space and tab, one slash, backslashes, a tab in
+the scheme and a newline before `@`; `contracts/sdk-parity.json` hashes recomputed; Python's `check-sdk-parity.py
+--consumer thalovant-go-sdk` (python main) prints "verified".
+
+### Transparency Report
+
+- **AI Model**: Claude Opus 5.5 (`claude-opus-5-5`) in Claude Code.
+- **Actions Taken**: finished the porting agent's uncommitted `Identity.String` change (it stopped at its usage limit),
+  widened the pattern, added the tab handling and the tests, refreshed the parity hashes.
+- **Oversight**: the owner asked to continue with the Go fix.
 
 ## 2026-12-14 — CodeRabbit review of PR 106: value-form `APIError` and an object `detail`'s own echo
 

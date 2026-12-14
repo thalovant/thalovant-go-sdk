@@ -14,6 +14,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"reflect"
 	"strings"
 	"testing"
@@ -297,6 +298,9 @@ var redactionCases = [][2]string{
 	{"https://zoe.berube:synthetic-pass@hub.example.invalid", "https://hub.example.invalid"},
 	{"wss://zoe.berube:synthetic-pass@hub.example.invalid/", "wss://hub.example.invalid/"},
 	{"//zoe.berube:synthetic-pass@example.invalid/x", "//example.invalid/x"},
+	// A scheme is read in any case, as net/url does.
+	{"HTTPS://zoe.berube:synthetic-pass@hub.example.invalid/x", "HTTPS://hub.example.invalid/x"},
+	{"Wss://zoe.berube:synthetic-pass@[::1]:8443", "Wss://[::1]:8443"},
 	{"https://hub.example.invalid/x?y=1#z", "https://hub.example.invalid/x?y=1#z"},
 	{"https://hub.example.invalid/x?mail=a@b#z", "https://hub.example.invalid/x?mail=a@b#z"},
 	{"https://hub.example.invalid/", "https://hub.example.invalid/"},
@@ -368,5 +372,65 @@ func TestIdentityEndpointsMapWithoutCredentialsKeepsTheHostAsWritten(t *testing.
 	}
 	if got := endpoints.Map(false); got["https"] != endpoints.HTTPS || got["wss"] != endpoints.WSS {
 		t.Fatalf("Map(false) must keep them as written: %v", got)
+	}
+}
+
+// net/url.Parse reads userinfo only after "scheme://" or "//" (any case of
+// scheme). Lenient parsers elsewhere (WHATWG, System.Uri) also read it after
+// one slash, backslashes or leading whitespace, and the text still holds the
+// password, so for display those spellings are cut too (as the Node and .NET
+// SDKs do since CodeRabbit's findings on their ports).
+func TestURLSpellingsWithUserinfoAreCutAndTheOthersAreNotURLsWithUserinfo(t *testing.T) {
+	for _, written := range []string{
+		"https:/zoe.berube:synthetic-pass@hub.example.invalid/x",
+		"https:\\\\zoe.berube:synthetic-pass@hub.example.invalid",
+		" https://zoe.berube:synthetic-pass@hub.example.invalid",
+		"ht\ttps://zoe.berube:synthetic-pass@hub.example.invalid",
+		"https:/zoe.berube:synthetic-pass\n@hub.example.invalid",
+		"\thttps://zoe.berube:synthetic-pass@hub.example.invalid",
+	} {
+		if got := redactURLUserinfo(written); strings.Contains(got, "synthetic-pass") || strings.Contains(got, "zoe.berube") {
+			t.Errorf("redactURLUserinfo(%q) = %q", written, got)
+		}
+	}
+	for _, written := range []string{"HTTPS://zoe.berube:synthetic-pass@hub.example.invalid", "hTtPs://zoe.berube:synthetic-pass@hub.example.invalid"} {
+		parsed, err := url.Parse(written)
+		if err != nil || parsed.User == nil {
+			t.Fatalf("net/url should read userinfo in %q: %v", written, err)
+		}
+		if got := redactURLUserinfo(written); strings.Contains(got, "synthetic-pass") || strings.Contains(got, "zoe.berube") {
+			t.Errorf("redactURLUserinfo(%q) = %q", written, got)
+		}
+	}
+}
+
+func TestAnIdentityPrintsNoUserinfoOfItsHubURL(t *testing.T) {
+	identity := Identity{
+		AccessKey: "ak", Password: "pw", SiteID: "site", DefaultPort: 443,
+		DefaultMaster: "https://zoe.berube:synthetic-pass@hub.example.invalid",
+	}
+	for name, printed := range map[string]string{
+		"String":   identity.String(),
+		"GoString": identity.GoString(),
+		"%v":       fmt.Sprintf("%v", identity),
+		"%+v":      fmt.Sprintf("%+v", identity),
+		"%#v":      fmt.Sprintf("%#v", identity),
+		"%s":       fmt.Sprintf("%s", &identity),
+		"%d":       fmt.Sprintf("%d", identity),
+		"slog":     identity.LogValue().String(),
+	} {
+		if strings.Contains(printed, "synthetic-pass") || strings.Contains(printed, "zoe.berube") {
+			t.Errorf("%s prints the hub URL's userinfo: %s", name, printed)
+		}
+		if !strings.Contains(printed, "https://hub.example.invalid") {
+			t.Errorf("%s lost the host: %s", name, printed)
+		}
+	}
+	// The identity file keeps the real value.
+	if encoded, _ := json.Marshal(identity); !strings.Contains(string(encoded), "synthetic-pass") {
+		t.Error("json.Marshal(Identity) is the identity-file form and must keep the URL as stored")
+	}
+	if identity.DefaultMaster != "https://zoe.berube:synthetic-pass@hub.example.invalid" {
+		t.Error("printing changed the identity")
 	}
 }

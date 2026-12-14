@@ -13,7 +13,7 @@ A `fields` list at the top of the body wins even when it names nothing (the API 
 No. `NativeSignIn.CodeFrom` matches scheme, host, port and path. A default port (80 for http, 443 for https) written out or left out is the same address; `127.0.0.1:41235` is not `127.0.0.1:41234`.
 
 ## Does `Summary(false)` show a password written in a hub URL?
-No (0.17.9). `user:password@` is cut from every URL string in `default_master`, `selected_endpoint`, `data_plane_endpoints` and the `hub` and `client` maps, also from a value that does not parse and from `//user:pw@host`. The host is kept as written, the query and the fragment too. `Summary(true)` keeps every URL as written. `Identity.String` still prints `default_master` as stored (see `SUGGESTIONS.md`).
+No (0.17.9). `user:password@` is cut from every URL string in `default_master`, `selected_endpoint`, `data_plane_endpoints` and the `hub` and `client` maps, also from a value that does not parse and from `//user:pw@host`. The host is kept as written, the query and the fragment too. `Summary(true)` keeps every URL as written. `Identity.String` (so `%v`, `%+v`, `%#v` and `slog`) prints `default_master` the same way; `json.Marshal(Identity)` is the identity-file form and keeps it as stored.
 
 ## How do I show who a program is signed in as?
 `cp.GetProfile(ctx)` reads `GET /v1/users/profile` and returns the account (`id`, `email`, `display_name`, `role`, `plan`, `scopes`). It works with an API token, and a 401 matches `ErrAuth`.
