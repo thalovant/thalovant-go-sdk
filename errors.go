@@ -516,6 +516,97 @@ func (e *APIError) GoString() string {
 		e.StatusCode, e.Code, e.Detail, e.RetryAfter)
 }
 
+// Format answers every fmt verb with the line Error() prints (%#v with
+// GoString), so no verb prints Problem. Without it %d and %x walked the
+// struct's fields, Problem among them, and printed what a validation error
+// echoed back from the request: a person's words sent in a name or a text.
+//
+// It has a value receiver so that an APIError held as a value, or a value
+// field of another struct, is covered too: a pointer-receiver Format is not
+// in a value's method set, and fmt then walked the fields for %#v and %d. A
+// nil *APIError prints "<nil>" under every verb, %#v included: fmt answers a
+// nil pointer itself.
+func (e APIError) Format(state fmt.State, verb rune) {
+	writeRedacted(state, verb, e.Error(), e.GoString())
+}
+
+// String is the line Error() prints, for an APIError held as a value rather
+// than the *APIError every call returns: fmt then prints this instead of the
+// fields, Problem among them.
+func (e APIError) String() string { return e.Error() }
+
+// MarshalJSON encodes the error with the field names encoding/json always
+// used, and Problem without what the body echoed back from the request: each
+// validation error's "input" and "ctx" (in a "detail" or "errors" list, in
+// a "detail" that is itself an object, and that object's own) is written as
+// "[omitted]". A logger that
+// encodes an error with encoding/json, as log/slog's JSON handler does for an
+// APIError nested in a struct, a map or a slice, therefore never writes a
+// person's words. Problem itself keeps the body whole: read it there.
+func (e APIError) MarshalJSON() ([]byte, error) {
+	type plain APIError
+	shown := plain(e)
+	shown.Problem = withoutEchoedInputs(e.Problem)
+	return json.Marshal(shown)
+}
+
+// echoOmitted is what an echoed validation input or context is written as.
+const echoOmitted = "[omitted]"
+
+// withoutEchoedInputs copies problem with every validation error's "input" and
+// "ctx" replaced by echoOmitted, in the entries of a "detail" list (FastAPI's
+// own shape) and of an "errors" list (the API's Problem+JSON), and inside and
+// on a "detail" that is itself an object. A validation error's input is the
+// request as sent, under any key and in any shape, and its ctx can repeat it
+// (a value_error's ctx.error is the validator's own sentence), so no key-name
+// filter could recognise either. Every other member is the same value; the
+// caller's map is never changed.
+func withoutEchoedInputs(problem map[string]any) map[string]any {
+	if problem == nil {
+		return nil
+	}
+	copied := make(map[string]any, len(problem))
+	for key, value := range problem {
+		copied[key] = value
+	}
+	for _, key := range []string{"detail", "errors"} {
+		switch member := problem[key].(type) {
+		case []any:
+			entries := make([]any, len(member))
+			for i, entry := range member {
+				fields, ok := entry.(map[string]any)
+				if !ok {
+					entries[i] = entry
+					continue
+				}
+				clean := make(map[string]any, len(fields))
+				for name, value := range fields {
+					if name == "input" || name == "ctx" {
+						value = echoOmitted
+					}
+					clean[name] = value
+				}
+				entries[i] = clean
+			}
+			copied[key] = entries
+		case map[string]any:
+			if key == "detail" {
+				// A "detail" object can be one validation entry itself
+				// (an API handler raising a single FastAPI error), so its
+				// own input and ctx are omitted as well as its lists'.
+				clean := withoutEchoedInputs(member)
+				for _, name := range []string{"input", "ctx"} {
+					if _, ok := clean[name]; ok {
+						clean[name] = echoOmitted
+					}
+				}
+				copied[key] = clean
+			}
+		}
+	}
+	return copied
+}
+
 // Is reports whether the refusal is one a caller can branch on: ErrAuth,
 // ErrPlan, ErrAlreadyLinked, ErrIntercomDisabled, ErrHubUnreachable,
 // ErrNotCancellable, ErrRateLimited, or one of the intercom refusals

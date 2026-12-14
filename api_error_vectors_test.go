@@ -324,7 +324,7 @@ func TestAPIErrorGoStringLeavesProblemOut(t *testing.T) {
 	if printed := fmt.Sprintf("%#v", apiErr); !strings.Contains(printed, "StatusCode:422") || !strings.Contains(printed, `Code:"validation_error"`) {
 		t.Errorf("%%#v lost the status or the code: %s", printed)
 	}
-	if printed := fmt.Sprintf("%#v", (*APIError)(nil)); printed != "(*thalovant.APIError)(nil)" {
+	if printed := fmt.Sprintf("%#v", (*APIError)(nil)); printed != "<nil>" {
 		t.Errorf("nil: %s", printed)
 	}
 }
