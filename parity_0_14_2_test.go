@@ -391,6 +391,8 @@ func TestIdentityEndpointsMapWithoutCredentialsKeepsTheHostAsWritten(t *testing.
 func TestURLSpellingsWithUserinfoAreCutAndTheOthersAreNotURLsWithUserinfo(t *testing.T) {
 	for _, written := range []string{
 		"https:/zoe.berube:synthetic-pass@hub.example.invalid/x",
+		"https:zoe.berube:synthetic-pass@hub.example.invalid",
+		"WSS:zoe.berube:synthetic-pass@hub.example.invalid:8443/x?q=1",
 		"https:\\\\zoe.berube:synthetic-pass@hub.example.invalid",
 		" https://zoe.berube:synthetic-pass@hub.example.invalid",
 		"ht\ttps://zoe.berube:synthetic-pass@hub.example.invalid",
@@ -399,6 +401,11 @@ func TestURLSpellingsWithUserinfoAreCutAndTheOthersAreNotURLsWithUserinfo(t *tes
 	} {
 		if got := redactURLUserinfo(written); strings.Contains(got, "synthetic-pass") || strings.Contains(got, "zoe.berube") {
 			t.Errorf("redactURLUserinfo(%q) = %q", written, got)
+		}
+	}
+	for _, written := range []string{"mqtt:zoe.berube@example.invalid", "https:hub.example.invalid/a@b", "zoe.berube@example.invalid"} {
+		if got := redactURLUserinfo(written); got != written {
+			t.Errorf("redactURLUserinfo(%q) = %q, want it unchanged", written, got)
 		}
 	}
 	for _, written := range []string{"HTTPS://zoe.berube:synthetic-pass@hub.example.invalid", "hTtPs://zoe.berube:synthetic-pass@hub.example.invalid"} {
