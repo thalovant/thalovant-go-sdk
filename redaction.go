@@ -34,10 +34,9 @@ func writeRedacted(state fmt.State, verb rune, plain string, goSyntax string) {
 	}
 }
 
-// urlAuthority is the start of a URL with a scheme (https://user:pw@host) or of
-// a scheme-less network-path reference (//user:pw@host): its marker, and the
-// authority up to the first "/", "?" or "#".
-var urlAuthority = regexp.MustCompile(`^([ \t\r\n]*(?:[A-Za-z][A-Za-z0-9+.-]*:[/\\]+|//))([^/\\?#]*)`)
+// urlPrefix is what precedes a URL's authority: after any leading whitespace,
+// "scheme:" and one or more slashes or backslashes, or "//" with no scheme.
+var urlPrefix = regexp.MustCompile(`^[ \t\r\n]*(?:([A-Za-z][A-Za-z0-9+.-]*):[/\\]+|//)`)
 
 // redactURLUserinfo strips user:password@ from a string that is a URL carrying
 // it, for display, and nothing else.
@@ -50,33 +49,64 @@ var urlAuthority = regexp.MustCompile(`^([ \t\r\n]*(?:[A-Za-z][A-Za-z0-9+.-]*:[/
 // is a scheme-less "//" reference; any other string, and a URL with no
 // userinfo, is returned exactly as it was given, so a credential-free URL
 // keeps its spelling (no trailing-slash churn). It matches
-// thalovant-python-sdk 0.14.2's _redact_credentials.
+// thalovant-python-sdk 0.14.2's _redact_credentials. A backslash ends the
+// authority only for a special scheme (http, https, ws, wss, ftp, file, or none
+// written); for any other ("mqtt://user:pw\@host") it is part of the userinfo.
+// A copy without tabs and newlines is read too, as the WHATWG URL parser drops
+// them; it only locates the credentials, and the cut is made in the original
+// text, so the rest stays as written.
 func redactURLUserinfo(value string) string {
-	if cut, ok := cutURLUserinfo(value); ok {
-		return cut
+	if from, to, ok := userinfoSpan(value); ok {
+		return value[:from] + value[to:]
 	}
 	// The WHATWG URL parser drops every tab and newline, so "ht\ttps://user:pw@host"
-	// is a URL with userinfo there: read the copy without them too.
-	if squeezed := strings.NewReplacer("\t", "", "\n", "", "\r", "").Replace(value); squeezed != value {
-		if cut, ok := cutURLUserinfo(squeezed); ok {
-			return cut
+	// is a URL with userinfo there: read the copy without them too, and cut
+	// from the original.
+	if !strings.ContainsAny(value, "\t\n\r") {
+		return value
+	}
+	var squeezed strings.Builder
+	origin := make([]int, 0, len(value)+1)
+	for at := 0; at < len(value); at++ {
+		if c := value[at]; c == '\t' || c == '\n' || c == '\r' {
+			continue
 		}
+		squeezed.WriteByte(value[at])
+		origin = append(origin, at)
+	}
+	origin = append(origin, len(value))
+	if from, to, ok := userinfoSpan(squeezed.String()); ok {
+		return value[:origin[from]] + value[origin[to]:]
 	}
 	return value
 }
 
-// cutURLUserinfo removes the userinfo of value's authority; ok is false when
-// it has none.
-func cutURLUserinfo(value string) (string, bool) {
-	match := urlAuthority.FindStringSubmatch(value)
+// specialSchemes end their authority at a backslash, as the URL standard has it.
+var specialSchemes = map[string]bool{"http": true, "https": true, "ws": true, "wss": true, "ftp": true, "file": true}
+
+// userinfoSpan is the byte range of the "user:password@" of value's authority,
+// from the authority's start to just after its last "@". "/", "?" and "#" end
+// the authority for every scheme; a backslash only for a special one.
+func userinfoSpan(value string) (from, to int, ok bool) {
+	match := urlPrefix.FindStringSubmatch(value)
 	if match == nil {
-		return "", false
+		return 0, 0, false
 	}
-	at := strings.LastIndex(match[2], "@")
+	special := match[1] == "" || specialSchemes[strings.ToLower(match[1])]
+	start := len(match[0])
+	end := start
+	for end < len(value) {
+		c := value[end]
+		if c == '/' || c == '?' || c == '#' || (special && c == '\\') {
+			break
+		}
+		end++
+	}
+	at := strings.LastIndex(value[start:end], "@")
 	if at < 0 {
-		return "", false
+		return 0, 0, false
 	}
-	return match[1] + match[2][at+1:] + value[len(match[0]):], true
+	return start, start + at + 1, true
 }
 
 // redactAuthorizationState replaces the state query parameter of an

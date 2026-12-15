@@ -306,6 +306,14 @@ var redactionCases = [][2]string{
 	{"https://hub.example.invalid/", "https://hub.example.invalid/"},
 	{"write to zoe@example.invalid", "write to zoe@example.invalid"},
 	{"not a url@here", "not a url@here"},
+	// The copy without tabs and newlines only locates the credentials: the
+	// path's own newline and the scheme's tab stay as written.
+	{"ht\ttps://zoe.berube:synthetic-pass@hub.example.invalid/a\nb", "ht\ttps://hub.example.invalid/a\nb"},
+	{"https://zoe.berube:\tsynthetic-pass@hub.example.invalid/a\nb", "https://hub.example.invalid/a\nb"},
+	// A backslash ends the authority of a special scheme only.
+	{`https://zoe.berube:synthetic-pass@hub.example.invalid\path@x`, `https://hub.example.invalid\path@x`},
+	{`mqtt://zoe.berube:synthetic-pass\@hub.example.invalid/x`, "mqtt://hub.example.invalid/x"},
+	{`mqtts://zoe.berube:synthetic-pass\@hub.example.invalid`, "mqtts://hub.example.invalid"},
 	{"", ""},
 }
 

@@ -1,3 +1,7 @@
+## 2026-12-14 — Fixed in 0.17.10: a password left in `mqtt://user:pw\@host`, and a rewritten path
+
+`urlAuthority` (`redaction.go`) stopped every authority at a backslash, so for a non-special scheme the userinfo `user:pw\` was not seen and the password stayed; its tab/newline retry returned the squeezed copy, which removed a newline from the path. `userinfoSpan` is scheme-aware and the cut is made in the original text (`redactionCases`, `parity_0_14_2_test.go`).
+
 ## 2026-12-14 — Fixed in 0.17.7 (CodeRabbit, PR 106): an `APIError` value under `%#v`/`%d`, and an object `detail`'s own `input`/`ctx`
 
 Evidence: the first 0.17.7 `Format` had a pointer receiver, which is not in a value's method set, so `fmt.Sprintf("%#v", *apiErr)`, `%d` of a value, and either verb on a struct holding an `APIError` value walked the fields and printed `Problem`. `withoutEchoedInputs` (`errors.go`) cleaned the lists inside an object `detail` but kept that object's own `input` and `ctx`, so `{"detail":{"type":"value_error","input":…}}` reached `json.Marshal`. Fixed: `Format` has a value receiver (a nil `*APIError` prints `<nil>`, fmt's own answer), and an object `detail`'s `input`/`ctx` are `[omitted]`. Tests: `api_error_privacy_test.go` (`value %#v`, `value %d`, `field %#v`, `field %d`; `TestWithoutEchoedInputsOmitsAnObjectDetailsOwnInput`; nil under four verbs).
