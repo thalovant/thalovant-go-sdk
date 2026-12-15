@@ -449,3 +449,22 @@ func TestAnIdentityPrintsNoUserinfoOfItsHubURL(t *testing.T) {
 		t.Error("printing changed the identity")
 	}
 }
+
+// The default port is 5679 when an identity names none, and every spelling of it is read.
+func TestDefaultPortIs5679AndEverySpellingIsRead(t *testing.T) {
+	base := func() map[string]any {
+		return map[string]any{"key": "key", "password": "password", "site": "site", "host": "http://hub.local"}
+	}
+	none, err := IdentityFromMap(base())
+	if err != nil || none.DefaultPort != 5679 {
+		t.Fatalf("no port: %d, %v", none.DefaultPort, err)
+	}
+	for _, name := range []string{"default_port", "defaultPort", "port", "hub_http_port"} {
+		values := base()
+		values[name] = 5681
+		got, err := IdentityFromMap(values)
+		if err != nil || got.DefaultPort != 5681 {
+			t.Fatalf("%s: %d, %v", name, got.DefaultPort, err)
+		}
+	}
+}

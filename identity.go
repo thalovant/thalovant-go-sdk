@@ -243,7 +243,7 @@ func IdentityFromEnv(prefix string) (Identity, error) {
 }
 
 func IdentityFromMap(values map[string]any) (Identity, error) {
-	port, err := intValue(value(values, "default_port", "port", "hub_http_port"))
+	port, err := intValue(value(values, "default_port", "defaultPort", "port", "hub_http_port"))
 	if err != nil {
 		return Identity{}, err
 	}

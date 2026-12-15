@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.17.12
+
+- **`IdentityFromMap` reads `defaultPort`** as a spelling of `default_port`, as the other SDKs do. The default stays 5679; the Rust SDK now agrees. Reported by Akrem Ziani (@akremziani).
+
 ## 0.17.11
 
 - **Redaction of `https:user:pw@host`.** A special scheme (`http`, `https`, `ws`, `wss`, `ftp`, `file`) needs no slash for a URL reader, so the password stayed in redacted output and in the identity's printed form. It is now removed, in any letter case; other schemes still need a slash. Follows thalovant-python-sdk #128.
