@@ -1,3 +1,7 @@
+## 2026-12-15: known trade-off, slashless special-scheme text loses what precedes `@`
+
+Redaction runs on every string a hub or client map holds, so plain text that starts like a slashless special-scheme URL, such as `https:meet me @ 5pm` or `file:notes@2026.txt`, is shortened (`https: 5pm`, `file:2026.txt`). A URL reader treats those values as userinfo plus host, so they are cut on purpose: leaking a password costs more than a mangled note. Raised by CodeRabbit on the Go and Rust pull requests; not changed.
+
 ## 2026-12-14 — Fixed in 0.17.10: a password left in `mqtt://user:pw\@host`, and a rewritten path
 
 `urlAuthority` (`redaction.go`) stopped every authority at a backslash, so for a non-special scheme the userinfo `user:pw\` was not seen and the password stayed; its tab/newline retry returned the squeezed copy, which removed a newline from the path. `userinfoSpan` is scheme-aware and the cut is made in the original text (`redactionCases`, `parity_0_14_2_test.go`).
