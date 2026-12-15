@@ -36,7 +36,7 @@ func writeRedacted(state fmt.State, verb rune, plain string, goSyntax string) {
 
 // urlPrefix is what precedes a URL's authority: after any leading whitespace,
 // "scheme:" and one or more slashes or backslashes, or "//" with no scheme.
-var urlPrefix = regexp.MustCompile(`^[ \t\r\n]*(?:([A-Za-z][A-Za-z0-9+.-]*):[/\\]+|//)`)
+var urlPrefix = regexp.MustCompile(`^[ \t\r\n]*(?:([A-Za-z][A-Za-z0-9+.-]*):[/\\]*|//)`)
 
 // redactURLUserinfo strips user:password@ from a string that is a URL carrying
 // it, for display, and nothing else.
@@ -93,6 +93,11 @@ func userinfoSpan(value string) (from, to int, ok bool) {
 		return 0, 0, false
 	}
 	special := match[1] == "" || specialSchemes[strings.ToLower(match[1])]
+	// A special scheme needs no slash ("https:user:pw@host" is "https://user:pw@host"
+	// to a URL reader); any other scheme needs at least one slash or backslash.
+	if !special && strings.HasSuffix(match[0], ":") {
+		return 0, 0, false
+	}
 	start := len(match[0])
 	end := start
 	for end < len(value) {

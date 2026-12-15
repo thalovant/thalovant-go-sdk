@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **Redaction of `https:user:pw@host`.** A special scheme (`http`, `https`, `ws`, `wss`, `ftp`, `file`) needs no slash for a URL reader, so the password stayed in redacted output and in the identity's printed form. It is now removed, in any letter case; other schemes still need a slash. Follows thalovant-python-sdk #128.
+
 ## 0.17.10 — Unreleased
 
 - **Redaction reads the authority by scheme.** A backslash ends the authority only for a special scheme (`http`, `https`, `ws`, `wss`, `ftp`, `file`, or none written), so `mqtt://user:pw\@host` is cut (the password stayed) and `https://user:pw@host\path@x` keeps its host. The copy without tabs and newlines only locates the credentials, and the cut is made in the original text, so a newline in the path and a tab in the scheme stay as written (they were removed). Found by CodeRabbit on thalovant-rust-sdk #108. The version is bumped by the release workflow.

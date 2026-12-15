@@ -1,3 +1,11 @@
+## 2026-12-15: `https:user:pw@host` kept its password in redacted output
+
+Changed: `urlPrefix`/`userinfoSpan` in `redaction.go`, parity_0_14_2_test.go, `contracts/sdk-parity.json` (evidence digests and the Python reference `1e106dbdbdbb`), `CHANGELOG.md`, `AUDIT.md`. A special scheme needs no slash for URL readers, so the password stayed; it is now removed. A non-special scheme still needs a slash.
+
+Verification: the new test cases pass with the rest of the suite; `check-sdk-parity.py --consumer thalovant-go-sdk` verifies against the Python branch of #128.
+
+Transparency Report: AI model Claude Sonnet 5.5 (Claude Code). Actions: ported the Python pattern change, wrote the tests, refreshed the parity record and notes. Oversight: PR review and CI; not merged by the agent before checks pass.
+
 ## 2026-12-14 — Redaction by scheme, from the original text (0.17.10 by the release workflow)
 
 CodeRabbit on thalovant-rust-sdk #108 found two gaps in the shared redaction approach; this SDK had both. `redactURLUserinfo` (`redaction.go`) now finds the userinfo with `userinfoSpan` (a scheme-aware authority: a backslash is a boundary only for special schemes) and, for the retry without tabs and newlines, cuts from the original text (a byte-offset map). New cases in `parity_0_14_2_test.go` (`redactionCases`, which also drive the bootstrap-summary test). `contracts/sdk-parity.json` carries the new hashes.

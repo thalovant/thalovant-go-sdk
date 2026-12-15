@@ -3,9 +3,9 @@
 `urlAuthority` (`redaction.go`) stopped every authority at a backslash, so for a non-special scheme the userinfo `user:pw\` was not seen and the password stayed; its tab/newline retry returned the squeezed copy, which removed a newline from the path. `userinfoSpan` is scheme-aware and the cut is made in the original text (`redactionCases`, `parity_0_14_2_test.go`).
 
 
-## 2026-12-15 - Open: userinfo kept in `https:user:pw@host`
+## 2026-12-15: fixed, userinfo kept in `https:user:pw@host`
 
-The URL redaction (`default_master`, endpoints) requires at least one slash or backslash after the scheme. A special scheme (`http`, `https`, `ws`, `wss`, `ftp`, `file`) needs none: URL parsers read `https:user:pw@host` as `https://user:pw@host`, so its password stays in the redacted output and in the identity's printed form. Found by CodeRabbit on this PR; the same gap is in thalovant-python-sdk 0.14.2, and the Node SDK covers the form. Not fixed here: a fix belongs in the Python reference first, then each port.
+Found by CodeRabbit in the previous pull request. The URL prefix required a slash or backslash after the scheme, so for a special scheme (`http`, `https`, `ws`, `wss`, `ftp`, `file`) `https:user:pw@host` kept its password in the redacted output and the identity's printed form. `urlPrefix`/`userinfoSpan` in `redaction.go` now accepts no slash after a special scheme (case-insensitive) and still requires one for any other scheme, so `mqtt:zoé@example.com` is untouched. Tests: parity_0_14_2_test.go. Same fix as the Python reference thalovant-python-sdk #128.
 
 ## 2026-12-14 — Fixed in 0.17.7 (CodeRabbit, PR 106): an `APIError` value under `%#v`/`%d`, and an object `detail`'s own `input`/`ctx`
 
