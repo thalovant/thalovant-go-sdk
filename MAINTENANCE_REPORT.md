@@ -6,6 +6,15 @@ Verification: `go test -count=1 -p 4 ./...` passes; `gofmt` and `go vet` are cle
 
 Transparency Report: AI model Claude Sonnet 5.5; actions: wrote the change and its tests, updated the parity file and docs; oversight: PR review and CI.
 
+
+## 2026-12-15 - Records Python reference 2638e2de626f
+
+thalovant-python-sdk#127 fixed `repr(ThalovantIdentity)` printing `user:password@` from `default_master` and `_redact_credentials` missing `https:/user:pw@host` and `https:\\user:pw@host`. Re-reviewed here: the identity's printed form redacts `default_master`, and its URL redaction cuts userinfo from `scheme://`, `https:/user:pw@host` and `https:\\user:pw@host` (run on the real function). Not covered: `https:user:pw@host`, a special scheme with no slash, which URL parsers read as `https://user:pw@host`; the same gap is in Python 0.14.2 and the Node SDK covers it. No code changed; `contracts/sdk-parity.json` records the new reference digest so Python's release gate can pass.
+
+Verification: `check-sdk-parity.py --workspace . --release` over all eight local consumers: "SDK parity reference and all consumers acceptance records verified". Tests of this SDK were not run for this change (no code touched).
+
+Transparency Report: AI model Claude Sonnet 5.5 (Claude Code). Actions: read this SDK's identity printing and URL redaction, recorded the digest. Oversight: none yet; PR review pending, not merged by the agent.
+
 ## 2026-12-14 — Parity with Python 0.14.2 (reference digest `1c4d9d53a07d`); version 0.17.9 by the release workflow
 
 Ported `docs/0.14.2-porting.md` and Python #124/#126 (Python `4c1bf61`; `contracts/sdk-parity.json` "reference" read from `origin/main` first, it had not moved). Of the six items, five were missing and one was there: `detail` falls back to `message` (`errors.go` `problemFields`), `fields` with an empty top list winning (`problemFieldNames`), intercom errors drop `input`/`ctx` at any depth (`control.go` `apiErrorForRoute`, used by `request`, `controlInto`, `controlIntoHeader`), the native sign-in callback's default port (`native_auth.go` `sameTarget`) and `user:password@` redaction that keeps the host as written (`redaction.go` `redactURLUserinfo`, now also behind `redactEndpointCredentials` and `Identity.Summary`'s `default_master`). Follow-up the same day (coordinator request): `Identity.String` redacts `DefaultMaster` (`identity.go`), and the lenient URL spellings were tested against `net/url.Parse` (only an upper-case scheme reads userinfo; covered). Already there: an unreachable API keeps no transport cause (`apiUnreachableError`); a test was added. `testdata/api-error-vectors.json` re-vendored byte for byte; `contracts/sdk-parity.json` acknowledges the new digest with refreshed hashes; `contracts/conformance-results.json` regenerated with `THALOVANT_CONFORMANCE_OUT`. `VERSION` and `version.go` are left to the Auto Release workflow, as for 0.17.7.
