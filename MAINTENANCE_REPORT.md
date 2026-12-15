@@ -1,3 +1,11 @@
+## 2026-12-15: `defaultPort` spelling
+
+Changed: `identity.go` (`IdentityFromMap`), `parity_0_14_2_test.go` (`TestDefaultPortIs5679AndEverySpellingIsRead`), `VERSION`/`version.go` 0.17.12, `contracts/sdk-parity.json`, `CHANGELOG.md`.
+
+Verification: `go test -count=1 -p 4 ./...`, `go vet`, `gofmt`, `check-sdk-parity.py --release`.
+
+Transparency Report: AI model Claude Sonnet 5.5 (Claude Code). Actions: added the alias and its test, wrote the notes. Oversight: decision confirmed by the owner; PR review and CI.
+
 ## 2026-12-15: `https:user:pw@host` kept its password in redacted output
 
 Changed: `urlPrefix`/`userinfoSpan` in `redaction.go`, parity_0_14_2_test.go, `contracts/sdk-parity.json` (evidence digests and the Python reference `1e106dbdbdbb`), `CHANGELOG.md`, `AUDIT.md`. A special scheme needs no slash for URL readers, so the password stayed; it is now removed. A non-special scheme still needs a slash.
