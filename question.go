@@ -16,6 +16,10 @@ import (
 // failure; the caller's own deadline shortens it.
 const questionWindow = 6 * time.Second
 
+// questionLastLook is how long before the window ends the last attempt is
+// made, so a link back late in the window is still used.
+const questionLastLook = 250 * time.Millisecond
+
 // questionPauses are the waits between two attempts; the last one repeats.
 var questionPauses = []time.Duration{250 * time.Millisecond, 500 * time.Millisecond, time.Second, 1500 * time.Millisecond, 2 * time.Second}
 
@@ -68,11 +72,12 @@ func (w *questionWait) expired() bool { return !time.Now().Before(w.sendBy) }
 func (w *questionWait) until(ctx context.Context, stopped func() bool, cause error, attempt func(context.Context) error) (err error, spent bool) {
 	last := cause
 	for {
-		pause := questionPauses[min(w.step, len(questionPauses)-1)]
-		w.step++
-		if !time.Now().Add(pause).Before(w.sendBy) {
+		latest := time.Until(w.sendBy) - questionLastLook
+		if latest <= 10*time.Millisecond {
 			return last, true
 		}
+		pause := min(questionPauses[min(w.step, len(questionPauses)-1)], latest)
+		w.step++
 		resume := time.Now().Add(pause)
 		for time.Now().Before(resume) {
 			if stopped() {

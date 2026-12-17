@@ -827,8 +827,12 @@ func (s *HubSession) Ask(ctx context.Context, text string, options AskOptions) (
 	obtain := func(ctx context.Context) (HubSessionClient, error) { return s.ensureForQuestion(ctx, deadline) }
 	err = s.callWith(ctx, obtain, func(c HubSessionClient) error {
 		// Time spent getting the link back is the question's own time.
-		if remaining := time.Until(deadline); remaining < timeout {
-			options.Timeout = max(remaining, time.Millisecond)
+		remaining := time.Until(deadline)
+		if remaining <= 0 {
+			return fmt.Errorf("%w: the link to the hub did not come back in time; the question was not sent", ErrTimeout)
+		}
+		if remaining < timeout {
+			options.Timeout = remaining
 		}
 		var e error
 		reply, e = c.AskWithOptions(ctx, text, options)
