@@ -1,3 +1,11 @@
+## 2026-12-17: records Python reference 3518b4993cd9
+
+Changed: `contracts/sdk-parity.json` only. In the Python SDK a connection attempt no longer holds the session's lock, so a redial that hangs blocks neither later questions nor `close()` (thalovant-python-sdk #131). Read, not reproduced: `HubSession.Warm` holds `gate` across `ensure`, and `Close(ctx)` waits for the gate until its context ends; a question's own dial is bounded by its context (`session.go`). No code change in this entry; it is listed for a follow-up.
+
+Verification: `check-sdk-parity.py --workspace` with all eight consumers; CI.
+
+Transparency Report: AI model Claude Sonnet 5.5 (Claude Code). Actions: read the reference change and this SDK's session, appended the digest, this entry. Oversight: task set by the owner; CI; no line-by-line human review.
+
 ## 2026-12-17 - A question waits for a connection that dropped
 
 Before: a question asked while the link was down for a second or two (a hub restart, a wifi roam), or whose link died before its first byte went out, failed at once and was lost. Now `Client.AskWithOptions()` (`client.go`, `question.go`) and `HubSession.Ask()` (`session.go`) wait for the link, at most 6 s, and send it then. Nothing is sent again once any byte of it may have been written: the hub does not deduplicate by request id, and a second copy could switch a light twice or set two timers.
