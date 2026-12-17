@@ -54,12 +54,15 @@ type HubSession struct {
 	mu              sync.Mutex
 	client, retired HubSessionClient
 	closed, warming bool
-	retryAt         time.Time
-	retryWait       time.Duration
-	generation      uint64
-	relay           *Subscription[Event]
-	relayStop       chan struct{}
-	events          eventStream[Event]
+	// linkProven: the session has held a client since a question last waited
+	// a whole window for one in vain (question.go).
+	linkProven bool
+	retryAt    time.Time
+	retryWait  time.Duration
+	generation uint64
+	relay      *Subscription[Event]
+	relayStop  chan struct{}
+	events     eventStream[Event]
 
 	settleWindow time.Duration
 	refusalGrace time.Duration
@@ -248,6 +251,7 @@ func (s *HubSession) ensure(ctx context.Context) (HubSessionClient, error) {
 		return nil, err
 	}
 	s.client = fresh
+	s.linkProven = true
 	s.retryAt = time.Time{}
 	s.retryWait = s.policy.Retry
 	s.generation++
@@ -739,6 +743,42 @@ func (s *HubSession) Probe(ctx context.Context) error {
 	return err
 }
 func (s *HubSession) call(ctx context.Context, operation func(HubSessionClient) error) error {
+	return s.callWith(ctx, s.ensure, operation)
+}
+
+// ensureForQuestion is ensure for an Ask: when the session has had a link and
+// cannot dial one now, it keeps trying for the question's window. The retry
+// ladder counts the whole wait as the one failure it began with.
+func (s *HubSession) ensureForQuestion(ctx context.Context, deadline time.Time) (HubSessionClient, error) {
+	s.mu.Lock()
+	proven := s.linkProven
+	s.mu.Unlock()
+	client, err := s.ensure(ctx)
+	if err == nil || !proven || ctx.Err() != nil || s.isClosed() || !questionWorthWaitingFor(err) {
+		return client, err
+	}
+	s.mu.Lock()
+	retryAt, retryWait := s.retryAt, s.retryWait
+	s.mu.Unlock()
+	wait := newQuestionWait(deadline)
+	err, spent := wait.until(ctx, s.isClosed, err, func(bounded context.Context) error {
+		var attemptErr error
+		client, attemptErr = s.ensure(bounded)
+		return attemptErr
+	})
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if err != nil {
+		s.retryAt, s.retryWait = retryAt, retryWait
+		if spent && wait.whole {
+			s.linkProven = false
+		}
+		return nil, err
+	}
+	return client, nil
+}
+
+func (s *HubSession) callWith(ctx context.Context, obtain func(context.Context) (HubSessionClient, error), operation func(HubSessionClient) error) error {
 	if err := s.acquire(ctx); err != nil {
 		return err
 	}
@@ -751,7 +791,7 @@ func (s *HubSession) call(ctx context.Context, operation func(HubSessionClient) 
 			return err
 		}
 	}
-	client, err := s.ensure(ctx)
+	client, err := obtain(ctx)
 	if err != nil {
 		return err
 	}
@@ -779,7 +819,25 @@ func (s *HubSession) Reply(ctx context.Context, event Event, msgType string, dat
 }
 
 func (s *HubSession) Ask(ctx context.Context, text string, options AskOptions) (reply Reply, err error) {
-	err = s.call(ctx, func(c HubSessionClient) error { var e error; reply, e = c.AskWithOptions(ctx, text, options); return e })
+	timeout := options.Timeout
+	if timeout <= 0 {
+		timeout = 12 * time.Second
+	}
+	deadline := time.Now().Add(timeout)
+	obtain := func(ctx context.Context) (HubSessionClient, error) { return s.ensureForQuestion(ctx, deadline) }
+	err = s.callWith(ctx, obtain, func(c HubSessionClient) error {
+		// Time spent getting the link back is the question's own time.
+		remaining := time.Until(deadline)
+		if remaining <= 0 {
+			return fmt.Errorf("%w: the link to the hub did not come back in time; the question was not sent", ErrTimeout)
+		}
+		if remaining < timeout {
+			options.Timeout = remaining
+		}
+		var e error
+		reply, e = c.AskWithOptions(ctx, text, options)
+		return e
+	})
 	return
 }
 func (s *HubSession) Emit(ctx context.Context, eventType string, data Data, eventContext Context) error {

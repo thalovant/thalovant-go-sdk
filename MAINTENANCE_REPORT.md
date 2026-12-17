@@ -1,3 +1,11 @@
+## 2026-12-17 - A question waits for a connection that dropped
+
+Before: a question asked while the link was down for a second or two (a hub restart, a wifi roam), or whose link died before its first byte went out, failed at once and was lost. Now `Client.AskWithOptions()` (`client.go`, `question.go`) and `HubSession.Ask()` (`session.go`) wait for the link, at most 6 s, and send it then. Nothing is sent again once any byte of it may have been written: the hub does not deduplicate by request id, and a second copy could switch a light twice or set two timers.
+
+Verification: `question_over_a_dropped_link_test.go` cuts a real local connection (down for a while, dead before the first byte, dead after the question arrived, never back), plus the full test suite. `contracts/sdk-parity.json` records Python reference `74308d18b1bf` and the new evidence hashes. Not tried against a production hub or on a device.
+
+Transparency Report: AI model Claude Sonnet 5.5 (Claude Code). Actions: implementation, tests and these notes. Oversight: task delegated by the owner; CI on the PR; no line-by-line human review before merge.
+
 ## 2026-12-15: `defaultPort` spelling
 
 Changed: `identity.go` (`IdentityFromMap`), `parity_0_14_2_test.go` (`TestDefaultPortIs5679AndEverySpellingIsRead`), `VERSION`/`version.go` 0.17.12, `contracts/sdk-parity.json`, `CHANGELOG.md`.

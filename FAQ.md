@@ -1,5 +1,8 @@
 # FAQ
 
+**What happens to a question when the connection drops?**
+If the link was up and drops, `Client.AskWithOptions()` (`client.go`, `question.go`) waits up to 6 seconds (less if the caller's timeout is shorter) for it to come back and sends the question then. If the link goes after any part of the question was written, the call fails and the question is not sent again: it may already have run. Ask again only if running it twice is harmless.
+
 ## Can logging an `*APIError` write what the person typed or said?
 Not since 0.17.7. On most routes, a 422 from the API echoes the request in `errors[].input` and `ctx`. Every `fmt` verb on the error prints the `Error()` line, `%#v` prints `GoString`, and `json.Marshal` (and so `log/slog`'s JSON handler, also for an error nested in a struct) writes those members as `[omitted]`. `Problem` still holds the whole body, so do not log `Problem` itself (on an intercom route it holds no `input` or `ctx`: they are removed before the error is made, since 0.17.9). Read `Code`, `ProblemDetail` and `Fields`.
 

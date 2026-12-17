@@ -110,7 +110,7 @@ func (n *noiseChannel) sendRetiring(ctx context.Context, message HiveMessage, re
 	}
 	if n.failed || n.session == nil {
 		n.mu.Unlock()
-		return fmt.Errorf("%w: refusing to send before the v3 Noise session is established", ErrConnection)
+		return notSent(fmt.Errorf("%w: refusing to send before the v3 Noise session is established", ErrConnection))
 	}
 	return finishWithout(ctx, func() error {
 		write, cancel := context.WithTimeout(context.WithoutCancel(ctx), noiseSendTimeout)

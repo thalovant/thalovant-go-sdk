@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.17.13 — Unreleased
+
+- **A question waits for a connection that dropped.** When the link was up and went down, `Client.AskWithOptions()` (`client.go`, `question.go`) waits for it to come back (at most 6 seconds, never past the caller's own timeout) and then sends the question, instead of failing it at once. The same when the link dies before the first byte of the question is written. A question of which any part may have reached the hub is never sent again, so a command cannot run twice. A hub that was never reached, a refused key and a changed hub key still fail at once. Same rule as the Python SDK (thalovant-python-sdk #130) and the Thalovant Mini. Tests: `question_over_a_dropped_link_test.go`.
+
 ## 0.17.12
 
 - **`IdentityFromMap` reads `defaultPort`** as a spelling of `default_port`, as the other SDKs do. The default stays 5679; the Rust SDK now agrees. Reported by Akrem Ziani (@akremziani).
