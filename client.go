@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -15,8 +16,13 @@ type Client struct {
 	Transport      RuntimeTransport
 	ConnectTimeout time.Duration
 	connectionGate contextMutex
-	replyIDsMu     sync.Mutex
-	replyIDs       map[replyCorrelation]struct{}
+	// linkProven: this client has had a ready link since it was last closed
+	// and since a question last waited a whole window in vain. Only then does
+	// a question wait for the link to come back.
+	linkProven atomic.Bool
+	closes     atomic.Uint64
+	replyIDsMu sync.Mutex
+	replyIDs   map[replyCorrelation]struct{}
 	// untrackedSends records when each fire-and-forget utterance went out;
 	// see utterancesInFlight.
 	untrackedSends []time.Time
@@ -335,6 +341,7 @@ func (c *Client) Connect(ctx context.Context) error {
 		if connectCtx.Err() != nil {
 			err = fmt.Errorf("%w: %w", ErrTimeout, connectCtx.Err())
 		} else if health.Connected && health.HandshakeComplete {
+			c.linkProven.Store(true)
 			result <- nil
 			return
 		} else {
@@ -353,6 +360,8 @@ func (c *Client) Connect(ctx context.Context) error {
 			cleanupCtx, cleanupCancel := context.WithTimeout(context.Background(), 2*time.Second)
 			_ = c.Transport.Disconnect(cleanupCtx)
 			cleanupCancel()
+		} else {
+			c.linkProven.Store(true)
 		}
 		result <- err
 	}()
@@ -391,6 +400,8 @@ func (c *Client) ConnectionInfo() TransportConnectionInfo {
 }
 
 func (c *Client) Close(ctx context.Context) error {
+	c.closes.Add(1)
+	c.linkProven.Store(false)
 	closeCtx, cancel := context.WithTimeout(ctx, c.connectTimeout())
 	defer cancel()
 	return c.runOwned(closeCtx, false, func() error { return c.Transport.Disconnect(closeCtx) })
@@ -727,9 +738,31 @@ func (c *Client) AskWithOptions(ctx context.Context, text string, opts AskOption
 	eventContext := ContextWithCorrelation(c.continueConversation(RequestContext(opts.Context, RequestContextOptions{STTLang: opts.STTLang, Pipeline: opts.Pipeline, Location: opts.Location}), askSessionID), askSessionID, c.Identity.SiteID, lang, requestID)
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
-	if err := c.Connect(ctx); err != nil {
-		return Reply{}, err
+	// A link that was up and dropped is waited for, briefly: see question.go.
+	closes := c.closes.Load()
+	stopped := func() bool { return c.closes.Load() != closes }
+	proven := c.linkProven.Load()
+	var wait *questionWait
+	reach := func(cause error) error {
+		if !proven || ctx.Err() != nil || stopped() || !questionWorthWaitingFor(cause) {
+			return cause
+		}
+		if wait == nil {
+			deadline, _ := ctx.Deadline()
+			wait = newQuestionWait(deadline)
+		}
+		err, spent := wait.until(ctx, stopped, cause, c.Connect)
+		if spent && wait.whole {
+			c.linkProven.Store(false)
+		}
+		return err
 	}
+	if err := c.Connect(ctx); err != nil {
+		if err := reach(err); err != nil {
+			return Reply{}, err
+		}
+	}
+	proven = true
 	sub := c.SubscribeEvents(256)
 	defer sub.Close()
 	var events []Event
@@ -859,7 +892,22 @@ func (c *Client) AskWithOptions(ctx context.Context, text string, opts AskOption
 	// retains transport ownership even when this caller has already finished.
 	sendResult := make(chan error, 1)
 	go func() {
-		sendResult <- c.emit(ctx, EventRecognizerLoopUtterance, UtterancePayload(prompt, lang), eventContext)
+		for {
+			if wait != nil && (wait.expired() || stopped()) {
+				sendResult <- fmt.Errorf("%w: the link to the hub did not come back in time to send the question", ErrConnection)
+				return
+			}
+			err := c.emit(ctx, EventRecognizerLoopUtterance, UtterancePayload(prompt, lang), eventContext)
+			// Only a send that wrote nothing is tried again.
+			if err == nil || !isNotSent(err) {
+				sendResult <- err
+				return
+			}
+			if err = reach(err); err != nil {
+				sendResult <- err
+				return
+			}
+		}
 	}()
 	drain := func() error {
 		// Snapshot the backlog so a continuing producer cannot postpone a

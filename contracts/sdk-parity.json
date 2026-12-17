@@ -21,7 +21,7 @@
     "binary": {
       "implementation": {
         "hive.go": "def23f2bf2bd0dd8907de62ca913b94edb85d70c026a3f9a2a67d9685eebd1c3",
-        "transport.go": "aaa79e977b85595fa526f11953fa6afc67b7574f635ad62f99e9e9475c778d81",
+        "transport.go": "ea9a2fa0c310b25db292dec9c830c4bd4b2b079169cd5bde41e87ae0afd67d1b",
         "wire.go": "9711532f7e819688d3b72caf59830d72060e393f94e20c1aa5a6816decd968a7"
       },
       "reason": "DecodeHiveBinaryFrame branches on BINARY: four bits of payload type, then the clip itself, never parsed or inflated. A compressed part of any other frame inflates to at most 32 MiB (wire.go), and one that would inflate further, or is truncated, is refused. ListenBinary delivers it. Run against the shared binary vectors and against binary-frames.json, which is hivemind-bus-client's own encoder output rather than frames this SDK built for itself.",
@@ -144,7 +144,7 @@
     },
     "conversation": {
       "implementation": {
-        "client.go": "5cfcd0e7f3655215843100f37611eba3b38cf6cf7da854908d742fdef98fe36a",
+        "client.go": "de43e35ee779f684d44b3cb1d5ba5a98c6682f1651809640f560c037003d516b",
         "events.go": "c310b681deb54194c81c96f4ec2d7a204e50bb7323ca9139016dea15a6b82b0b"
       },
       "reason": "CarryConversation and the client's per-session memory, run against the shared conversation vectors.",
@@ -178,18 +178,18 @@
     },
     "home-link": {
       "implementation": {
-        "client.go": "5cfcd0e7f3655215843100f37611eba3b38cf6cf7da854908d742fdef98fe36a",
+        "client.go": "de43e35ee779f684d44b3cb1d5ba5a98c6682f1651809640f560c037003d516b",
         "context_mutex.go": "7e6043dbb6efc73d4e83d7edf8d709a26fec95453ba000900f7e053d60310065",
         "errors.go": "dd3d8510db84936a5fa86a5e31668b6d8f7de533b57095f4a7d53840d209b674",
         "home.go": "76a02d5faef835dded9fbcc9bc4e0db01f99876a52152d7ba345ddcad70c0735",
         "noise_folder.go": "12f9151ebbb5b8d87e618c60355a6f0880668213482c6af843606bbe02d3aa2f",
         "noise_store.go": "7e241a9e43cfb13587dcecde0b04258ddc765e88b48c886be2a9979219f5159a",
         "rich.go": "c92c7bc4e0c5b644822b24fc30b67e1ebd91f46858427d368cac01ed1427e613",
-        "session.go": "6a614b83fa79cf9949095a0388809806321beba38678e7f7da05fb1702e72dfa",
-        "transport.go": "aaa79e977b85595fa526f11953fa6afc67b7574f635ad62f99e9e9475c778d81",
-        "transport_mqtt.go": "020eb64fb1526709d251af9ec0b7744dd146394ea62b318103792d06cb7bcfeb",
-        "transport_noise.go": "672133796d0caa946b98da208206aed68abeee4df2d90d7e08bc827ce57769fe",
-        "transport_wss.go": "92be010485d72036c14662f3b727ec29cd02a252972fa850c0b13b7218d9f5a4"
+        "session.go": "181ec0e6d8bb82514c50f125afd38d03a0c410386f447cd60c8ff33617507f79",
+        "transport.go": "ea9a2fa0c310b25db292dec9c830c4bd4b2b079169cd5bde41e87ae0afd67d1b",
+        "transport_mqtt.go": "b54e57c896af4535af36d716c60f5cf4ca9482bdbee92446e1a67e8a8a846f1e",
+        "transport_noise.go": "f70dd28fb33085f7df3a987f1e363e521dca434600488a764b83b07699366d7c",
+        "transport_wss.go": "fb7aade1d61d8039952e9795dac3fb6a249b1db780d8abc564240d6b32f3c8a4"
       },
       "reason": "home.go: HomeRequest, HomeAnswer, HomeResponse, PlainSpeech and DecodeReferences (real tags only, via rich.go's StripSSML; numeric references, the XML five and &nbsp;; Unicode White_Space), AnswerHomeRequest and AnswerHomeRequests. The hub's 10 s run from arrival: the handler gets its 9 s or what is left, on its own goroutine, and the answer goes out at the deadline whatever the handler does; the reply gets what the handler left, is never started after the bound, and is withdrawn when it passes. A handler or a Replier that ignores its context keeps its goroutine until it returns, since Go cannot stop one; while four handlers are still running past their time a request is answered timeout at once without starting its handler, and while four replies are, no reply is started and the error says so (the reference runs at most four plain handlers at once). Each AnswerHomeRequests subscription keeps its own counts; AnswerHomeRequest on its own shares one count of handlers and counts replies per Replier (an uncomparable Replier value is not counted). client.go: Client.Reply and ReplyContext, built from the context as the hub sent it; a destination with no source gets no destination. session.go: HubSession.On, OnStateChange, Reply, Connect and Run, and LinkSupervisor, the pure decision Run follows after every attempt (drop: at once; failure: the ladder; refusal: the ladder through a 600 s grace; changed key: stop). transport_wss.go: closeRefuses, the pure close rule (1000/1005/1008 during the handshake or within 750 ms after it, a code up to 250 ms late), a handshake answer that does not authenticate is a refusal, a 401/403 upgrade is a refusal, and a failed KK is followed at once by one XX in the same connect -- as it is over HTTP (transport.go) and MQTT (transport_mqtt.go), through the shared noiseChannel in transport_noise.go, which reads a failed handshake as a refusal the same way. noise_store.go: a pin mismatch is ErrHubKeyChanged, never a refusal. Run against the shared home-link vectors and link-keeping vectors: the close and supervise cases through the pure functions, the handshake cases over real WSS Noise against a loopback hub that records the patterns it saw. 0.9.1: a close after a frame that decrypted under the session's keys -- any frame, a chunk and the hub's encrypted HELLO included -- is a drop (closeRefuses' afterAuthenticatedFrame). A refusal right as an XX handshake ends, with nothing from the hub in between, is a *ClientKeyRejectedError (errors.go: ErrClientKeyRejected wraps ErrHubRefused), naming the key folder and the other likely one (noise_folder.go); after KK the same close is a plain refusal; LinkSupervisor gives up at once on LinkClientKeyRejected. Over HTTPS a 401/403 while or right after the last XX frames go out is the same verdict, and HTTPTransport.ClosedRefused reports the HTTP refusal. A reply's wait for the send path is withdrawable; a frame already being written is finished whole (errFinishing), on every transport, and the link is kept. The queued cases run over a real WSS link.",
       "status": "required",
@@ -254,10 +254,10 @@
       "implementation": {
         "errors.go": "dd3d8510db84936a5fa86a5e31668b6d8f7de533b57095f4a7d53840d209b674",
         "noise_folder.go": "12f9151ebbb5b8d87e618c60355a6f0880668213482c6af843606bbe02d3aa2f",
-        "session.go": "6a614b83fa79cf9949095a0388809806321beba38678e7f7da05fb1702e72dfa",
-        "transport.go": "aaa79e977b85595fa526f11953fa6afc67b7574f635ad62f99e9e9475c778d81",
-        "transport_mqtt.go": "020eb64fb1526709d251af9ec0b7744dd146394ea62b318103792d06cb7bcfeb",
-        "transport_noise.go": "672133796d0caa946b98da208206aed68abeee4df2d90d7e08bc827ce57769fe"
+        "session.go": "181ec0e6d8bb82514c50f125afd38d03a0c410386f447cd60c8ff33617507f79",
+        "transport.go": "ea9a2fa0c310b25db292dec9c830c4bd4b2b079169cd5bde41e87ae0afd67d1b",
+        "transport_mqtt.go": "b54e57c896af4535af36d716c60f5cf4ca9482bdbee92446e1a67e8a8a846f1e",
+        "transport_noise.go": "f70dd28fb33085f7df3a987f1e363e521dca434600488a764b83b07699366d7c"
       },
       "reason": "KK then XX on HTTPS polling (transport.go) and MQTT (transport_mqtt.go), through the shared noiseChannel in transport_noise.go: a KK answer that does not authenticate, or over HTTPS a request answered 401 or 403 during the exchange, is followed at once by one XX attempt in the same connect, whose outcome is the connect's. Over HTTPS a 401 or 403 while or right after the last frames of a completed XX handshake go out, before anything from the hub decrypted, is the hub refusing this client's own key: a *ClientKeyRejectedError, at Connect or through HubSession's settle window (HTTPTransport.ClosedRefused and the key-rejected verdict). MQTT reads only an answer that does not authenticate, since a broker relays no refusal. Run against link-carrier-vectors.json, one connect as a kept link makes it, over the real HTTPS polling transport against a TLS loopback hub that answers every request of an aborted session 401, and over the real MQTT transport against a TLS loopback broker, both driving a Noise responder that pins the client's key.",
       "status": "required",
@@ -289,7 +289,7 @@
     "mesh": {
       "implementation": {
         "hive.go": "def23f2bf2bd0dd8907de62ca913b94edb85d70c026a3f9a2a67d9685eebd1c3",
-        "transport.go": "aaa79e977b85595fa526f11953fa6afc67b7574f635ad62f99e9e9475c778d81"
+        "transport.go": "ea9a2fa0c310b25db292dec9c830c4bd4b2b079169cd5bde41e87ae0afd67d1b"
       },
       "reason": "ListenHive over the five hive kinds, and Propagate/Escalate/Broadcast. The kinds used to fall off the end of dispatchNoiseMessage with no case and no log line. Run against the shared mesh vectors.",
       "status": "required",
@@ -304,9 +304,9 @@
     },
     "refusal": {
       "implementation": {
-        "client.go": "5cfcd0e7f3655215843100f37611eba3b38cf6cf7da854908d742fdef98fe36a",
+        "client.go": "de43e35ee779f684d44b3cb1d5ba5a98c6682f1651809640f560c037003d516b",
         "errors.go": "dd3d8510db84936a5fa86a5e31668b6d8f7de533b57095f4a7d53840d209b674",
-        "session.go": "6a614b83fa79cf9949095a0388809806321beba38678e7f7da05fb1702e72dfa"
+        "session.go": "181ec0e6d8bb82514c50f125afd38d03a0c410386f447cd60c8ff33617507f79"
       },
       "reason": "refusalBelongsToAsk() and failureError() in errors.go, used by AskWithOptions() in client.go, which counts asks, queries and fire-and-forget utterances inside the shared grace window -- recorded immediately before the publish and kept when the publish errors, since the transport can fail after the hub holds the frame. PolicyDeniedError carries Quota and UnansweredError is new, both still errors.Is ErrRuntime. Run against the shared refusal vectors, decoded as map[string]any so numbers arrive as float64, plus five end-to-end asks. No reply: AskWithOptions() and Query() return ErrNoReply (errors.go; wraps ErrTimeout) only when the hub marked the turn handled or the query complete with no speech and no failure; a deadline without that mark is a plain ErrTimeout, and HubSession (session.go) keeps its link on ErrNoReply. The handled turn's conversation state is recorded before the error is returned. no_reply_vectors_test.go runs every case of no-reply-vectors.json over the bus and query transports.",
       "status": "required",
@@ -323,12 +323,12 @@
     },
     "runtime": {
       "implementation": {
-        "client.go": "5cfcd0e7f3655215843100f37611eba3b38cf6cf7da854908d742fdef98fe36a",
+        "client.go": "de43e35ee779f684d44b3cb1d5ba5a98c6682f1651809640f560c037003d516b",
         "events.go": "c310b681deb54194c81c96f4ec2d7a204e50bb7323ca9139016dea15a6b82b0b",
         "fallbacks.go": "3b75b839b59d3457188072730aa429f6c8f4c7332e5b3cfc1633af10113f89b2",
         "intents.go": "f7afda5980714fa500893803da113d27ce7957048f783c9b79e5a9769ad1f21e",
-        "transport.go": "aaa79e977b85595fa526f11953fa6afc67b7574f635ad62f99e9e9475c778d81",
-        "transport_noise.go": "672133796d0caa946b98da208206aed68abeee4df2d90d7e08bc827ce57769fe"
+        "transport.go": "ea9a2fa0c310b25db292dec9c830c4bd4b2b079169cd5bde41e87ae0afd67d1b",
+        "transport_noise.go": "f70dd28fb33085f7df3a987f1e363e521dca434600488a764b83b07699366d7c"
       },
       "reason": "Applicable public behavior is implemented and exercised by the named regression suites and shared fixtures. HiveMind #251/#252 only changes the Python upstream client dispatcher; this consumer uses native single-dispatch transports (MCP delegates to the Node SDK), or caller-owned frame parsing in embedded C. No Python HiveMind bus dependency or slave-protocol reinjection exists here. Python now requires fixed upstream 1.1.9a1 and removes its identity-based suppression; equal independent native frames remain distinct. Reply claim metadata follows the Python string-ID contract, with first-seen ordering, case-sensitive fallback stages and legacy unstamped success. Invalid non-string stamps are ignored. A skill may positively assert a fallback-tier claim via thalovant_claimed meta on its own speak event only (EventSpeak/EventOvosUtteranceSpeak), never on another correlated event this reply collected. Embedded C exposes bounded extraction and claim classification while its caller retains ordered IDs. Inventory queries: Intents lists in the hub's own language when the asked one has no sentences (one language-less ovos.intent.list, NearestHubLanguage), and fallback skills come from ovos.skills.list with no priority invented.",
       "status": "required",
@@ -346,12 +346,14 @@
     },
     "session": {
       "implementation": {
-        "session.go": "6a614b83fa79cf9949095a0388809806321beba38678e7f7da05fb1702e72dfa"
+        "session.go": "181ec0e6d8bb82514c50f125afd38d03a0c410386f447cd60c8ff33617507f79",
+        "question.go": "bb7e56e27b2777aa6d19175b3939846d5d56b130920e5acd3c9f02af697706b6"
       },
       "reason": "Applicable public behavior is implemented and exercised by the named regression suites and shared fixtures. The connected-client factory owns failed connection cleanup; Python performs that dial internally and retains failed retirement before replacement.",
       "status": "required",
       "tests": {
-        "session_inventory_test.go": "6eb93a1224971426710707e9ee60479e4f69089afdbf68c9a173f20277d3cc54"
+        "session_inventory_test.go": "6eb93a1224971426710707e9ee60479e4f69089afdbf68c9a173f20277d3cc54",
+        "question_over_a_dropped_link_test.go": "4e92330ada2e51a2960c5593bffd3ca72d5606ad503bb3bf8a5e51a1574c0522"
       }
     }
   },
@@ -390,7 +392,8 @@
     "1c4d9d53a07deb48516ea65c88660ac860aba3f0ab8a1e180dff4cef465f3f02",
     "2638e2de626f227fcb0b2f1e63b536276b8b63ed767a1183c7ddaa2072b4d6b2",
     "1e106dbdbdbb49734a0bc037d27855efd9301115666ac48e85028bf5de5bbedb",
-    "1d789d9a59eaa6ab00e820e34ffaf8099d5f4376db46d113998e88fb7dba8f03"
+    "1d789d9a59eaa6ab00e820e34ffaf8099d5f4376db46d113998e88fb7dba8f03",
+    "49aae48517f6653d6219d47adbbb429ff17da9a6d66170442f695f8c1f9804ed"
   ],
   "schema_version": 1
 }

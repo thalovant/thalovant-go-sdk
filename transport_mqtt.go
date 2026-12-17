@@ -348,7 +348,7 @@ func (t *MQTTTransport) sendHiveMessage(ctx context.Context, message HiveMessage
 	channel, connected, generation := t.noise, t.connected, t.generation
 	t.mu.RUnlock()
 	if channel == nil || !connected {
-		return fmt.Errorf("%w: MQTT transport is not connected", ErrConnection)
+		return notSent(fmt.Errorf("%w: MQTT transport is not connected", ErrConnection))
 	}
 	// A write that fails after its caller left retires the generation too;
 	// failGeneration ignores a generation already replaced or already failed.

@@ -739,7 +739,7 @@ func (t *HTTPTransport) sendHiveMessage(ctx context.Context, message HiveMessage
 	connected := t.connected
 	t.mu.RUnlock()
 	if channel == nil || !connected {
-		return fmt.Errorf("%w: HTTP transport is not connected", ErrConnection)
+		return notSent(fmt.Errorf("%w: HTTP transport is not connected", ErrConnection))
 	}
 	retire := func(err error) { t.failSession(channel, err) }
 	if err := channel.sendRetiring(ctx, message, retire); err != nil {

@@ -1,3 +1,7 @@
+## 2026-12-17 - Fixed: a question was lost to a short disconnect; open: one written to a dying link
+
+A question asked while the link was down, or whose link died before its first byte, failed at once (`Client.AskWithOptions()` (`client.go`, `question.go`); `question_over_a_dropped_link_test.go`). Fixed by a bounded wait. Still open by design: a question written to a connection that is already dead but not yet known to be, or cut mid-answer, fails and is not resent, because nothing says whether the hub ran it.
+
 ## 2026-12-15: known trade-off, slashless special-scheme text loses what precedes `@`
 
 Redaction runs on every string a hub or client map holds, so plain text that starts like a slashless special-scheme URL, such as `https:meet me @ 5pm` or `file:notes@2026.txt`, is shortened (`https: 5pm`, `file:2026.txt`). A URL reader treats those values as userinfo plus host, so they are cut on purpose: leaking a password costs more than a mangled note. Raised by CodeRabbit on the Go and Rust pull requests; not changed.

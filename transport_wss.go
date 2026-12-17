@@ -786,10 +786,10 @@ func (t *WSSTransport) sendHiveMessage(ctx context.Context, message HiveMessage,
 	authenticated := t.handshake || scoped && message.MsgType == "hello"
 	t.mu.RUnlock()
 	if !current {
-		return staleWSSGeneration()
+		return notSent(staleWSSGeneration())
 	}
 	if session == nil || !authenticated {
-		return fmt.Errorf("%w: refusing to send before the v3 Noise session is established", ErrConnection)
+		return notSent(fmt.Errorf("%w: refusing to send before the v3 Noise session is established", ErrConnection))
 	}
 	raw, err := json.Marshal(message)
 	if err != nil {
@@ -807,7 +807,7 @@ const wssWriteTimeout = 20 * time.Second
 // cancelled writes poison only this captured generation, because delivery is uncertain.
 func (t *WSSTransport) writeGeneration(ctx context.Context, generation uint64, conn *websocket.Conn, write func() error) error {
 	if conn == nil {
-		return fmt.Errorf("%w: HiveMind WSS transport is not connected", ErrConnection)
+		return notSent(fmt.Errorf("%w: HiveMind WSS transport is not connected", ErrConnection))
 	}
 	bounded, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
@@ -821,7 +821,7 @@ func (t *WSSTransport) writeGeneration(ctx context.Context, generation uint64, c
 	t.mu.RUnlock()
 	if !current {
 		t.writeMu.Unlock()
-		return staleWSSGeneration()
+		return notSent(staleWSSGeneration())
 	}
 	// Held: the frame is written to the end whatever becomes of the caller,
 	// bounded by the physical send timeout alone -- half of one would break
