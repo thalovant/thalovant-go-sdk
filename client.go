@@ -745,7 +745,13 @@ func (c *Client) askWithBudget(ctx context.Context, text string, opts AskOptions
 	// The send keeps its original bound. Only the reply collector can wait longer.
 	collecting := ctx
 	var cancelGrace context.CancelFunc
+	var monitor <-chan time.Time
+	var watching *time.Ticker
+	var acknowledged atomic.Bool
 	defer func() {
+		if watching != nil {
+			watching.Stop()
+		}
 		if cancelGrace != nil {
 			cancelGrace()
 		}
@@ -858,7 +864,10 @@ func (c *Client) askWithBudget(ctx context.Context, text string, opts AskOptions
 		if event.Name == "thalovant.runtime.waiting" {
 			if implicit && cancelGrace == nil && admitted.Load() && len(events) == 0 && event.Context["thalovant_interim"] == true && collecting.Err() == nil {
 				if deadline, ok := ctx.Deadline(); ok && time.Now().Before(deadline) {
+					acknowledged.Store(true)
 					collecting, cancelGrace = context.WithDeadline(parent, deadline.Add(45*time.Second))
+					watching = time.NewTicker(250 * time.Millisecond)
+					monitor = watching.C
 				}
 			}
 			return false
@@ -922,7 +931,7 @@ func (c *Client) askWithBudget(ctx context.Context, text string, opts AskOptions
 			admitted.Store(true)
 			err := c.emit(ctx, EventRecognizerLoopUtterance, UtterancePayload(prompt, lang), eventContext)
 			// Only a send that wrote nothing is tried again.
-			if err == nil || !isNotSent(err) {
+			if err == nil || acknowledged.Load() || !isNotSent(err) {
 				sendResult <- err
 				return
 			}
@@ -953,6 +962,16 @@ func (c *Client) askWithBudget(ctx context.Context, text string, opts AskOptions
 	}
 	for {
 		select {
+		case <-monitor:
+			if len(events) == 0 && (stopped() || !c.Transport.Healthcheck().Connected) {
+				if err := drain(); err != nil {
+					return Reply{}, err
+				}
+				if len(events) == 0 {
+					return Reply{}, fmt.Errorf("%w: hub disconnected while the question was queued", ErrConnection)
+				}
+				return finish()
+			}
 		case <-collecting.Done():
 			if collecting.Err() == context.Canceled {
 				return Reply{}, fmt.Errorf("%w: %w", ErrTimeout, collecting.Err())
@@ -963,12 +982,15 @@ func (c *Client) askWithBudget(ctx context.Context, text string, opts AskOptions
 			return finish()
 		case err := <-sendResult:
 			sendResult = nil
-			if err != nil {
+			if err != nil && !acknowledged.Load() {
 				if collecting.Err() == context.Canceled {
 					return Reply{}, err
 				}
 				if drainErr := drain(); drainErr != nil {
 					return Reply{}, drainErr
+				}
+				if acknowledged.Load() && hardFailure == nil {
+					continue
 				}
 				if hardFailure != nil || collecting.Err() == context.DeadlineExceeded {
 					return finish()

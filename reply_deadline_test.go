@@ -229,3 +229,26 @@ func TestWaitingExtendsOnlyMatchingImplicitAsk(t *testing.T) {
 		})
 	}
 }
+
+type queuedReplyTransport struct{ *blockedClientTransport }
+
+func (t *queuedReplyTransport) EmitBus(ctx context.Context, _ string, _ Data, c Context) error {
+	progress := Context{"request_id": RequestIDFromContext(c), "thalovant_interim": true}
+	t.streams.bus.publish(Event{Name: "thalovant.runtime.waiting", Context: progress})
+	<-ctx.Done()
+	go func() {
+		time.Sleep(45 * time.Millisecond)
+		t.streams.bus.publish(Event{Name: EventSpeak, Data: Data{"utterance": "final"}, Context: c})
+	}()
+	return ctx.Err()
+}
+func TestAskGraceOutlastsWriteRetirement(t *testing.T) {
+	transport := &queuedReplyTransport{newBlockedClientTransport()}
+	transport.ready.Store(true)
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	reply, err := (&Client{Transport: transport}).askWithBudget(ctx, "hello", AskOptions{RequestOptions: RequestOptions{Timeout: 200 * time.Millisecond}, ReplySettle: time.Millisecond}, true)
+	if err != nil || reply.Text != "final" {
+		t.Fatalf("%+v %v", reply, err)
+	}
+}
