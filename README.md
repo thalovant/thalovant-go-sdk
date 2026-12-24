@@ -537,3 +537,7 @@ Report vulnerabilities as described in [SECURITY.md](SECURITY.md).
 ## Licence
 
 [MIT](LICENSE).
+
+## Waiting during managed hub recovery
+
+`Ask` normally waits 12 seconds. Only a matching recovery notice before any answer grants up to 45 additional seconds once. An explicit `RequestOptions.Timeout` or cancellation still limits the call. The client never repeats the command.

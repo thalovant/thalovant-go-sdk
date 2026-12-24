@@ -820,7 +820,8 @@ func (s *HubSession) Reply(ctx context.Context, event Event, msgType string, dat
 
 func (s *HubSession) Ask(ctx context.Context, text string, options AskOptions) (reply Reply, err error) {
 	timeout := options.Timeout
-	if timeout <= 0 {
+	implicit := timeout <= 0
+	if implicit {
 		timeout = 12 * time.Second
 	}
 	deadline := time.Now().Add(timeout)
@@ -835,7 +836,11 @@ func (s *HubSession) Ask(ctx context.Context, text string, options AskOptions) (
 			options.Timeout = remaining
 		}
 		var e error
-		reply, e = c.AskWithOptions(ctx, text, options)
+		if managed, ok := c.(*Client); ok {
+			reply, e = managed.askWithBudget(ctx, text, options, implicit)
+		} else {
+			reply, e = c.AskWithOptions(ctx, text, options)
+		}
 		return e
 	})
 	return

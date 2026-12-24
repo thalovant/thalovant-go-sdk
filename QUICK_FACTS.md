@@ -76,3 +76,5 @@ Announce-only text spoken aloud on a hub's speakers. Not a certified safety syst
 - Redaction (`redaction.go`): `BootstrapIdentityResult`, `Identity`, `MqttBrokerCredentials`, `ControlPlane`, `APIToken`, `DeviceAuthorization`, `NativeSignIn` and `ClientContextOptions` print `[REDACTED]` for secrets under every fmt verb and `log/slog`; `json.Marshal(result)` is `Summary(false)`; `json.Marshal(result.Identity)` keeps the values (identity file).
 - Tests: `chat_apps_test.go` (16 tests).
 - `GetBridgeAvatar` reads at most 4 MiB; a body cut short is an `*APIError` ("incomplete response body") on every control-plane call.
+
+**Managed hub recovery.** `Ask` normally waits 12 seconds. Only a matching recovery notice before any answer grants up to 45 additional seconds once. An explicit `RequestOptions.Timeout` or cancellation still limits the call. The client never repeats the command.
