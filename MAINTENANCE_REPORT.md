@@ -287,3 +287,5 @@ Verification: documentation-only change (CHANGELOG.md, this file, AUDIT.md). `CH
 - **AI Model**: Claude Opus 5.5.
 - **Actions Taken**: Verified four CodeRabbit threads against current code, the Python reference and docs.thalovant.com; added the missing v0.10.4 CHANGELOG entry; probed `UsualForm` on edge tags against the reference (see AUDIT.md); wrote this report and AUDIT.md.
 - **Oversight**: Pull-request CI. No human reviewed this change before the pull request was opened.
+
+**Managed hub recovery.** Keep the deadline and correlation cases in reply_deadline_test.go alongside the shared vectors.

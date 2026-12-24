@@ -8,11 +8,11 @@
       "reason": "apiErrorFromResponse() in control.go builds every non-2xx control-plane error from one decode of the body, and problemFields() in errors.go reads APIError.Code and ProblemDetail out of it beside the whole body as Problem; StatusCode, Detail and Error() are unchanged. Run against the shared api-error vectors, each served by a loopback httptest server and read back through GetHub, the configuration-merge read and the device-flow token poll, with what GetHub produced recorded. Since Python 0.14.2 (reference digest 1c4d9d53a07d): ProblemDetail is the body's detail string, else the detail string inside an object detail, else the body's message, else the message inside an object detail, so the intercom refusals that carry their sentence in message read; and Fields is the string entries of a top-level fields list even when it names nothing (an empty list wins), the object detail's list only when there is no list at the top. api-error-vectors.json is vendored byte for byte and run with {status, code, detail, fields, problem} recorded. On every route under /v1/hubs/{id}/intercom apiErrorForRoute() in control.go removes every member named input or ctx, at any depth, from the body before the error, its display line and its Problem are made (parity_0_14_2_test.go), while every other route keeps the whole body. A control request that never got an answer is apiUnreachableError, which unwraps to ErrAPI, ErrAPIUnreachable and ErrConnection and keeps no transport error as a cause (parity_0_14_2_test.go).",
       "status": "required",
       "tests": {
+        "api_error_privacy_test.go": "e0968cb4c16b7078abaeb44f95948ebf37488cd929c989205895a06893aee2be",
         "api_error_vectors_test.go": "cd5f1add103592ce334846625ab5805eb9aae1be1e285a7001478b8e5a258cc0",
         "conformance_record_test.go": "a12d62d75c6a8f6ff7f606d9941bc7e81fe1658d95b6547b9934f4437b970db5",
-        "testdata/api-error-vectors.json": "629d6bddd62ead8c6b50587c93336821643cb26bdd07f7cbf6614d8ed10c0c6d",
-        "api_error_privacy_test.go": "e0968cb4c16b7078abaeb44f95948ebf37488cd929c989205895a06893aee2be",
-        "parity_0_14_2_test.go": "0b19ed8071fb7f3f48c240c45caed9b48981405ba8a86e5bf5e356e5702ac4b5"
+        "parity_0_14_2_test.go": "0b19ed8071fb7f3f48c240c45caed9b48981405ba8a86e5bf5e356e5702ac4b5",
+        "testdata/api-error-vectors.json": "629d6bddd62ead8c6b50587c93336821643cb26bdd07f7cbf6614d8ed10c0c6d"
       },
       "vectors": {
         "api-error-vectors.json": "testdata/api-error-vectors.json"
@@ -134,17 +134,17 @@
       "reason": "Applicable public behavior is implemented and exercised by the named regression suites and shared fixtures. The authorization-code grant with PKCE is covered here alongside the device grant: the challenge is checked to be S256 of the verifier, the verifier never to reach the browser, a redirect answering a different attempt or carrying error= to be refused, and the token exchange to refuse cleartext to a non-loopback host. Python 0.14.2: NativeSignIn.CodeFrom matches the callback to the redirect URI by scheme, host, port (the scheme's default, 80 or 443, when none is written) and path, so a callback that reached another port is refused and a default port written out is the same address (sameTarget in native_auth.go; parity_0_14_2_test.go).",
       "status": "required",
       "tests": {
+        "api_error_privacy_test.go": "e0968cb4c16b7078abaeb44f95948ebf37488cd929c989205895a06893aee2be",
         "control_transport_error_test.go": "f82a581388908bb374480bf914446b36dcfa6a9c78377f3c8a090582cca80eaa",
         "hub_skills_test.go": "8d051f583ce17605b595ccb58648aee02cbff3d5156105c0c7232f4deadfd6bc",
         "hubs_test.go": "bb80646387925ed283dd99ad69c67d06059dcc8cac5856c941baad557cb3e26c",
         "native_auth_test.go": "e9c73e06668eb916f6d7287d88a9fdd3de7cd32abb98802418de6e47dfa43083",
-        "api_error_privacy_test.go": "e0968cb4c16b7078abaeb44f95948ebf37488cd929c989205895a06893aee2be",
         "parity_0_14_2_test.go": "0b19ed8071fb7f3f48c240c45caed9b48981405ba8a86e5bf5e356e5702ac4b5"
       }
     },
     "conversation": {
       "implementation": {
-        "client.go": "de43e35ee779f684d44b3cb1d5ba5a98c6682f1651809640f560c037003d516b",
+        "client.go": "fa65332e5b5e3d27b43d62a1d3ac3a9ff0fce48bb7a732399de77fd3c9c427af",
         "events.go": "c310b681deb54194c81c96f4ec2d7a204e50bb7323ca9139016dea15a6b82b0b"
       },
       "reason": "CarryConversation and the client's per-session memory, run against the shared conversation vectors.",
@@ -178,14 +178,14 @@
     },
     "home-link": {
       "implementation": {
-        "client.go": "de43e35ee779f684d44b3cb1d5ba5a98c6682f1651809640f560c037003d516b",
+        "client.go": "fa65332e5b5e3d27b43d62a1d3ac3a9ff0fce48bb7a732399de77fd3c9c427af",
         "context_mutex.go": "7e6043dbb6efc73d4e83d7edf8d709a26fec95453ba000900f7e053d60310065",
         "errors.go": "dd3d8510db84936a5fa86a5e31668b6d8f7de533b57095f4a7d53840d209b674",
         "home.go": "76a02d5faef835dded9fbcc9bc4e0db01f99876a52152d7ba345ddcad70c0735",
         "noise_folder.go": "12f9151ebbb5b8d87e618c60355a6f0880668213482c6af843606bbe02d3aa2f",
         "noise_store.go": "7e241a9e43cfb13587dcecde0b04258ddc765e88b48c886be2a9979219f5159a",
         "rich.go": "c92c7bc4e0c5b644822b24fc30b67e1ebd91f46858427d368cac01ed1427e613",
-        "session.go": "ad0d227f712795e45bf18fb2e54b761549360bec8e262c19bf69692f5d1f1b1f",
+        "session.go": "b6ff010c2ddc8392aeafac29ee506f7f55019397aa5f6dffedc98fe484d6dea3",
         "transport.go": "ea9a2fa0c310b25db292dec9c830c4bd4b2b079169cd5bde41e87ae0afd67d1b",
         "transport_mqtt.go": "b54e57c896af4535af36d716c60f5cf4ca9482bdbee92446e1a67e8a8a846f1e",
         "transport_noise.go": "f70dd28fb33085f7df3a987f1e363e521dca434600488a764b83b07699366d7c",
@@ -219,9 +219,9 @@
       "status": "required",
       "tests": {
         "noise_folder_test.go": "73d4251d3d5ecad342cfb414991e584ad9a267f61eb48397a047f667e498b23e",
+        "parity_0_14_2_test.go": "0b19ed8071fb7f3f48c240c45caed9b48981405ba8a86e5bf5e356e5702ac4b5",
         "python_parity_test.go": "b60d012b384a2ac3d7cd99947331bba581e3ee2e037ea03b9c0f94a585278d2b",
-        "sdk_test.go": "fd421e0cc28f02b23dd9b60a3c45124f09a2836e5f5bee6bd6947eed85f5fccd",
-        "parity_0_14_2_test.go": "0b19ed8071fb7f3f48c240c45caed9b48981405ba8a86e5bf5e356e5702ac4b5"
+        "sdk_test.go": "fd421e0cc28f02b23dd9b60a3c45124f09a2836e5f5bee6bd6947eed85f5fccd"
       }
     },
     "intercom": {
@@ -254,7 +254,7 @@
       "implementation": {
         "errors.go": "dd3d8510db84936a5fa86a5e31668b6d8f7de533b57095f4a7d53840d209b674",
         "noise_folder.go": "12f9151ebbb5b8d87e618c60355a6f0880668213482c6af843606bbe02d3aa2f",
-        "session.go": "ad0d227f712795e45bf18fb2e54b761549360bec8e262c19bf69692f5d1f1b1f",
+        "session.go": "b6ff010c2ddc8392aeafac29ee506f7f55019397aa5f6dffedc98fe484d6dea3",
         "transport.go": "ea9a2fa0c310b25db292dec9c830c4bd4b2b079169cd5bde41e87ae0afd67d1b",
         "transport_mqtt.go": "b54e57c896af4535af36d716c60f5cf4ca9482bdbee92446e1a67e8a8a846f1e",
         "transport_noise.go": "f70dd28fb33085f7df3a987f1e363e521dca434600488a764b83b07699366d7c"
@@ -304,9 +304,9 @@
     },
     "refusal": {
       "implementation": {
-        "client.go": "de43e35ee779f684d44b3cb1d5ba5a98c6682f1651809640f560c037003d516b",
+        "client.go": "fa65332e5b5e3d27b43d62a1d3ac3a9ff0fce48bb7a732399de77fd3c9c427af",
         "errors.go": "dd3d8510db84936a5fa86a5e31668b6d8f7de533b57095f4a7d53840d209b674",
-        "session.go": "ad0d227f712795e45bf18fb2e54b761549360bec8e262c19bf69692f5d1f1b1f"
+        "session.go": "b6ff010c2ddc8392aeafac29ee506f7f55019397aa5f6dffedc98fe484d6dea3"
       },
       "reason": "refusalBelongsToAsk() and failureError() in errors.go, used by AskWithOptions() in client.go, which counts asks, queries and fire-and-forget utterances inside the shared grace window -- recorded immediately before the publish and kept when the publish errors, since the transport can fail after the hub holds the frame. PolicyDeniedError carries Quota and UnansweredError is new, both still errors.Is ErrRuntime. Run against the shared refusal vectors, decoded as map[string]any so numbers arrive as float64, plus five end-to-end asks. No reply: AskWithOptions() and Query() return ErrNoReply (errors.go; wraps ErrTimeout) only when the hub marked the turn handled or the query complete with no speech and no failure; a deadline without that mark is a plain ErrTimeout, and HubSession (session.go) keeps its link on ErrNoReply. The handled turn's conversation state is recorded before the error is returned. no_reply_vectors_test.go runs every case of no-reply-vectors.json over the bus and query transports.",
       "status": "required",
@@ -323,19 +323,20 @@
     },
     "runtime": {
       "implementation": {
-        "client.go": "de43e35ee779f684d44b3cb1d5ba5a98c6682f1651809640f560c037003d516b",
+        "client.go": "fa65332e5b5e3d27b43d62a1d3ac3a9ff0fce48bb7a732399de77fd3c9c427af",
         "events.go": "c310b681deb54194c81c96f4ec2d7a204e50bb7323ca9139016dea15a6b82b0b",
         "fallbacks.go": "3b75b839b59d3457188072730aa429f6c8f4c7332e5b3cfc1633af10113f89b2",
         "intents.go": "f7afda5980714fa500893803da113d27ce7957048f783c9b79e5a9769ad1f21e",
+        "session.go": "b6ff010c2ddc8392aeafac29ee506f7f55019397aa5f6dffedc98fe484d6dea3",
         "transport.go": "ea9a2fa0c310b25db292dec9c830c4bd4b2b079169cd5bde41e87ae0afd67d1b",
         "transport_noise.go": "f70dd28fb33085f7df3a987f1e363e521dca434600488a764b83b07699366d7c"
       },
-      "reason": "Applicable public behavior is implemented and exercised by the named regression suites and shared fixtures. HiveMind #251/#252 only changes the Python upstream client dispatcher; this consumer uses native single-dispatch transports (MCP delegates to the Node SDK), or caller-owned frame parsing in embedded C. No Python HiveMind bus dependency or slave-protocol reinjection exists here. Python now requires fixed upstream 1.1.9a1 and removes its identity-based suppression; equal independent native frames remain distinct. Reply claim metadata follows the Python string-ID contract, with first-seen ordering, case-sensitive fallback stages and legacy unstamped success. Invalid non-string stamps are ignored. A skill may positively assert a fallback-tier claim via thalovant_claimed meta on its own speak event only (EventSpeak/EventOvosUtteranceSpeak), never on another correlated event this reply collected. Embedded C exposes bounded extraction and claim classification while its caller retains ordered IDs. Inventory queries: Intents lists in the hub's own language when the asked one has no sentences (one language-less ovos.intent.list, NearestHubLanguage), and fallback skills come from ovos.skills.list with no priority invented.",
+      "reason": "Applicable public behavior is implemented and exercised by the named regression suites and shared fixtures. HiveMind #251/#252 only changes the Python upstream client dispatcher; this consumer uses native single-dispatch transports (MCP delegates to the Node SDK), or caller-owned frame parsing in embedded C. No Python HiveMind bus dependency or slave-protocol reinjection exists here. Python now requires fixed upstream 1.1.9a1 and removes its identity-based suppression; equal independent native frames remain distinct. Reply claim metadata follows the Python string-ID contract, with first-seen ordering, case-sensitive fallback stages and legacy unstamped success. Invalid non-string stamps are ignored. A skill may positively assert a fallback-tier claim via thalovant_claimed meta on its own speak event only (EventSpeak/EventOvosUtteranceSpeak), never on another correlated event this reply collected. Embedded C exposes bounded extraction and claim classification while its caller retains ordered IDs. Inventory queries: Intents lists in the hub's own language when the asked one has no sentences (one language-less ovos.intent.list, NearestHubLanguage), and fallback skills come from ovos.skills.list with no priority invented. Ask grants a single 45 s grace on matching marked queue progress for a default request. Explicit limits are preserved.",
       "status": "required",
       "tests": {
         "intents_test.go": "2988aa3b12130c9a1822c7bedcf246a830b975931fdfb296d31260734c8db78e",
         "reply_claims_test.go": "ff4bfed558196f33fc50235a3647c2f8da190e8fb760d12ec5ab8ea60eed4162",
-        "reply_deadline_test.go": "1ffc64edc55e7cd2a0d71b4d11cddd464f445c51c530eea01f10cf7f11d4cdab",
+        "reply_deadline_test.go": "42cc68165a39a5b83c7a95b37672dad9b783f74657568c422cace6e98598d445",
         "runtime_parity_test.go": "00bf7678f97941bf7bba9c2e9782f6bf12649b0f6d1774efbcdea3dca28d1b98",
         "testdata/reply-claim-vectors.json": "303bc10666baafbc85e67d7a9dcd6e0fbb16a99e539aed6d829fb0f4744c96b8",
         "transport_noise_test.go": "51d780e4871b79380741b2747e385c206bab0794328d424638b7cd540866c22e"
@@ -346,14 +347,14 @@
     },
     "session": {
       "implementation": {
-        "session.go": "ad0d227f712795e45bf18fb2e54b761549360bec8e262c19bf69692f5d1f1b1f",
-        "question.go": "5fff37689968793873e5cbfa6838172e4c51eea82c1c57696248199844fe82e2"
+        "question.go": "5fff37689968793873e5cbfa6838172e4c51eea82c1c57696248199844fe82e2",
+        "session.go": "b6ff010c2ddc8392aeafac29ee506f7f55019397aa5f6dffedc98fe484d6dea3"
       },
       "reason": "Applicable public behavior is implemented and exercised by the named regression suites and shared fixtures. The connected-client factory owns failed connection cleanup; Python performs that dial internally and retains failed retirement before replacement.",
       "status": "required",
       "tests": {
-        "session_inventory_test.go": "6eb93a1224971426710707e9ee60479e4f69089afdbf68c9a173f20277d3cc54",
-        "question_over_a_dropped_link_test.go": "4e92330ada2e51a2960c5593bffd3ca72d5606ad503bb3bf8a5e51a1574c0522"
+        "question_over_a_dropped_link_test.go": "4e92330ada2e51a2960c5593bffd3ca72d5606ad503bb3bf8a5e51a1574c0522",
+        "session_inventory_test.go": "6eb93a1224971426710707e9ee60479e4f69089afdbf68c9a173f20277d3cc54"
       }
     }
   },
@@ -393,7 +394,8 @@
     "2638e2de626f227fcb0b2f1e63b536276b8b63ed767a1183c7ddaa2072b4d6b2",
     "1e106dbdbdbb49734a0bc037d27855efd9301115666ac48e85028bf5de5bbedb",
     "1d789d9a59eaa6ab00e820e34ffaf8099d5f4376db46d113998e88fb7dba8f03",
-    "3518b4993cd90d5e37c54bced7ac4e817c0da2f816111dbabd1633d050d24a4f"
+    "3518b4993cd90d5e37c54bced7ac4e817c0da2f816111dbabd1633d050d24a4f",
+    "ca6a5bba3673acd5c8a07a165af7332c91057dd5415dfc5ac8f53020c44aef97"
   ],
   "schema_version": 1
 }

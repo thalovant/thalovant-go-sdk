@@ -194,3 +194,61 @@ func TestQueryReturnsAcceptedRuntimeSessionWithRequestedFallback(t *testing.T) {
 		})
 	}
 }
+
+func TestWaitingExtendsOnlyMatchingImplicitAsk(t *testing.T) {
+	for _, mode := range []string{"matching", "other", "unmarked", "explicit", "parent"} {
+		t.Run(mode, func(t *testing.T) {
+			transport := newBlockedClientTransport()
+			transport.ready.Store(true)
+			ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+			if mode == "parent" {
+				cancel()
+				ctx, cancel = context.WithTimeout(context.Background(), 130*time.Millisecond)
+			}
+			defer cancel()
+			done := make(chan error, 1)
+			go func() {
+				reply, err := (&Client{Transport: transport}).askWithBudget(ctx, "hello", AskOptions{RequestOptions: RequestOptions{Timeout: 100 * time.Millisecond}, ReplySettle: time.Millisecond}, mode != "explicit")
+				if err == nil && (reply.Text != "final" || len(reply.Events) != 1) {
+					err = errors.New("progress leaked into reply")
+				}
+				done <- err
+			}()
+			q := <-transport.emitted
+			progress := Context{"request_id": RequestIDFromContext(q.context), "thalovant_interim": mode != "unmarked"}
+			if mode == "other" {
+				progress["request_id"] = "other"
+			}
+			transport.streams.bus.publish(Event{Name: "thalovant.runtime.waiting", Context: progress})
+			time.Sleep(190 * time.Millisecond)
+			transport.streams.bus.publish(Event{Name: EventSpeak, Data: Data{"utterance": "final"}, Context: q.context})
+			err := <-done
+			if (mode == "matching" && err != nil) || (mode != "matching" && !errors.Is(err, ErrTimeout)) {
+				t.Fatalf("%s: %v", mode, err)
+			}
+		})
+	}
+}
+
+type queuedReplyTransport struct{ *blockedClientTransport }
+
+func (t *queuedReplyTransport) EmitBus(ctx context.Context, _ string, _ Data, c Context) error {
+	progress := Context{"request_id": RequestIDFromContext(c), "thalovant_interim": true}
+	t.streams.bus.publish(Event{Name: "thalovant.runtime.waiting", Context: progress})
+	<-ctx.Done()
+	go func() {
+		time.Sleep(45 * time.Millisecond)
+		t.streams.bus.publish(Event{Name: EventSpeak, Data: Data{"utterance": "final"}, Context: c})
+	}()
+	return ctx.Err()
+}
+func TestAskGraceOutlastsWriteRetirement(t *testing.T) {
+	transport := &queuedReplyTransport{newBlockedClientTransport()}
+	transport.ready.Store(true)
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	reply, err := (&Client{Transport: transport}).askWithBudget(ctx, "hello", AskOptions{RequestOptions: RequestOptions{Timeout: 200 * time.Millisecond}, ReplySettle: time.Millisecond}, true)
+	if err != nil || reply.Text != "final" {
+		t.Fatalf("%+v %v", reply, err)
+	}
+}
