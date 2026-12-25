@@ -916,7 +916,12 @@ func (t *WSSTransport) writeGeneration(ctx context.Context, generation uint64, c
 	}
 	bounded, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
-	if err := t.writeMu.Lock(bounded); err != nil {
+	question := questionSendOf(ctx)
+	question.queue()
+	waiting, stopWaiting := admission(bounded)
+	err := t.writeMu.Lock(waiting)
+	stopWaiting()
+	if err != nil {
 		// Still queued behind another frame: nothing of this one was
 		// encrypted or written, so the Noise stream is intact.
 		return fmt.Errorf("%w: %w: %w", ErrTimeout, errNothingSent, err)
@@ -927,6 +932,10 @@ func (t *WSSTransport) writeGeneration(ctx context.Context, generation uint64, c
 	if !current {
 		t.writeMu.Unlock()
 		return notSent(staleWSSGeneration())
+	}
+	if err := question.begin(); err != nil {
+		t.writeMu.Unlock()
+		return err
 	}
 	// Held: the frame is written to the end whatever becomes of the caller,
 	// bounded by the physical send timeout alone -- half of one would break

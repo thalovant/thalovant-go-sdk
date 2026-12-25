@@ -1,3 +1,19 @@
+## 2026-12-25 - Fixed: a question's time was counted in pieces, and running out of it took the link down
+
+Evidence: `question_deadline_test.go` on 0.17.16 (commit `5db0907`): all 8 tests fail.
+
+- `HubSession.Ask()` (`session.go`) bounded neither the wait for the session nor the first dial by `Timeout`, and treated its own "too late, not sent" as a broken connection. Now `callWith` has a limit, and an error that carries `errNothingSent` on a live client keeps the client.
+- `Client.askWithBudget()` (`client.go`) opened a second recovery window after the session's. `ensureForQuestion` now hands its `questionWait` over.
+- The end of the window was looked at before the wait for `connectionGate` and the transports' send locks, not after. `questionSend` (`question.go`) is asked just before the first byte (`Client.emit`, `WSSTransport.writeGeneration`, `noiseChannel.sendRetiring`), and withdraws a question that is still queued.
+- `linkProven` was one flag. `linkProof` numbers the connections, so an older wait cannot erase a newer one, and `Client.Close()` clears it again once a running `Connect` is done.
+
+Still open:
+
+- **Closing a failed link is not inside the timeout.** After a question that did reach the wire fails, the session closes the client before `Ask` returns. That is immediate, except while a frame is stuck in the socket: then it takes up to the client's `ConnectTimeout`.
+- **A `connect` function that ignores its context** holds `Ask` until it returns. The link it makes is kept for the next call.
+- **A transport of your own** cannot say that a question is still queued inside it, so once it has the question the SDK assumes the hub may have it.
+- **Two redaction and identity details are the same in the Python SDK** and are to change there first: characters such as a newline directly after the `@` of a URL are cut with the credentials when the scheme contains a tab (`redactURLUserinfo`), and an identity with a blank `default_port` or `defaultPort` beside a filled `port` gets 5679 (`IdentityFromMap`).
+
 ## 2026-12-24 - Fixed: a send, and the health check, reported success on a link the hub refused
 
 Found in the Python SDK (thalovant-python-sdk #134) and present here. After an XX handshake the client's key travels in the last handshake message; the hub accepts it by saying nothing and refuses it by closing. `Client.Emit()` (`client.go`) went to `WSSTransport.sendHiveMessage()` (`transport_wss.go`) and returned `nil` once the frame was written, so a send made before the hub's close arrived was reported sent and lost. `Client.Healthcheck()` returned the transport's flags, which said connected. The refusal was only read by `Connect`.
@@ -65,7 +81,7 @@ Evidence: `go test` before the fix failed `TestSecretBearingTypesRedactUnderEver
 
 ## 2026-11-11 — Intercom (0.16.0): `APIError.Problem` keeps the whole API body (review L5)
 
-Fixed in 0.17.9 for the intercom routes: `apiErrorForRoute` (`control.go`) removes `input` and `ctx` at any depth before `Problem` is made, so a caller who logs `Problem` itself no longer writes an announcement. Every other route keeps the whole body on purpose (the shared vectors require it): `Problem` of a non-intercom 422 can still hold the request as sent, and `fmt`, `slog` and `json.Marshal` of the error omit it (0.17.7).
+Fixed in 0.17.9 for the intercom routes: `apiErrorForRoute` (`control.go`) removes `input` and `ctx` at any depth before `Problem` is made, so a caller who logs `Problem` itself no longer writes what the API echoed under those names (corrected 2026-12-25: a person's words in any other member, such as `message`, stay). Every other route keeps the whole body on purpose (the shared vectors require it): `Problem` of a non-intercom 422 can still hold the request as sent, and `fmt`, `slog` and `json.Marshal` of the error omit it (0.17.7).
 
 Test run behind these entries: `go test -count=1 ./...` (Go 1.26, linux/amd64, 2026-11-11): 504 top-level tests, 503 passed, 0 failed, 1 skipped (`TestNoiseInteropAgainstLiveHub`); `gofmt` and `go vet` (linux, windows, darwin) clean.
 

@@ -16,7 +16,7 @@ A `fields` list at the top of the body wins even when it names nothing (the API 
 No. `NativeSignIn.CodeFrom` matches scheme, host, port and path. A default port (80 for http, 443 for https) written out or left out is the same address; `127.0.0.1:41235` is not `127.0.0.1:41234`.
 
 ## Does `Summary(false)` show a password written in a hub URL?
-No (0.17.9). `user:password@` is cut from every URL string in `default_master`, `selected_endpoint`, `data_plane_endpoints` and the `hub` and `client` maps, also from a value that does not parse and from `//user:pw@host`. The host is kept as written, the query and the fragment too. `Summary(true)` keeps every URL as written. `Identity.String` (so `%v`, `%+v`, `%#v` and `slog`) prints `default_master` the same way; `json.Marshal(Identity)` is the identity-file form and keeps it as stored.
+No (0.17.9). `user:password@` is cut from every URL string in `default_master`, `selected_endpoint`, `data_plane_endpoints` and the `hub` and `client` maps, also from a value that does not parse and from `//user:pw@host`. The host is kept as written, the query and the fragment too. `Summary(true)` keeps the other URLs as written, but not `data_plane_endpoints`: those lose `user:password@` there too. Read `Identity.DataPlaneEndpoints` for the values as stored. `Identity.String` (so `%v`, `%+v`, `%#v` and `slog`) prints `default_master` the same way; `json.Marshal(Identity)` is the identity-file form and keeps it as stored.
 
 ## How do I show who a program is signed in as?
 `cp.GetProfile(ctx)` reads `GET /v1/users/profile` and returns the account (`id`, `email`, `display_name`, `role`, `plan`, `scopes`). It works with an API token, and a 401 matches `ErrAuth`.
@@ -152,7 +152,11 @@ match the connector's `Targets.Pattern` (from `ListChatAppConnectors`).
 
 No. `fmt` (`%v`, `%+v`, `%#v`, `%s`, `%q`, `%d`) and `log/slog` print `[REDACTED]` for the secrets of a `BootstrapIdentityResult`, an `Identity`, a `ControlPlane`, an `APIToken` and the other secret-bearing types (`redaction.go`); the raw `Hub` and `Client` maps inside a result have their minted secrets replaced and `user:password@` stripped from URLs. JSON is different: only `json.Marshal(result)` is redacted (it encodes `Summary(false)`). `json.Marshal(result.Identity)` and `json.Marshal` of an `MqttBrokerCredentials` carry the real values, because that is the identity-file form: never marshal them into a log. For `log/slog`, an `Identity` is redacted as a direct attribute only; one nested in a map, slice or struct goes through `encoding/json` in `slog.JSONHandler` and keeps its secrets. `result.Client` is a plain map: `fmt.Println(result.Client)` prints what the API sent.
 
-**Managed hub recovery.** `Ask` normally waits 12 seconds. Only a matching recovery notice before any answer grants up to 45 additional seconds once. An explicit `RequestOptions.Timeout` or cancellation still limits the call. The client never repeats the command.
+## My question timed out while another call was using the session. Was it sent?
+
+No (0.17.17). A question whose `Timeout` runs out while it waits its turn, for the session, for the link or behind another send, is never written, and the link stays up for the others. One that was already being written may have reached the hub: check the outcome before you ask again.
+
+**Managed hub recovery.** `Ask` normally waits 12 seconds. Only a matching recovery notice before any answer grants up to 45 additional seconds once. An explicit `RequestOptions.Timeout` or cancellation still limits the call: on a `HubSession` it covers the whole call, the wait for the session's other calls and for the link included. The client never repeats the command.
 
 ## Why does my first `Emit` on a new connection take about 750 ms?
 
