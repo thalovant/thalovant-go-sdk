@@ -77,3 +77,15 @@
 - **Impact:** medium effort, hub and all SDKs; closes the remaining case.
 
 **Managed hub recovery.** Keep the late-answer and cancellation checks when changing request deadlines.
+
+## End an `Ask` at once when the hub refuses the link
+
+- **Problem:** `Client.AskWithOptions()` on a first-contact link the hub refuses writes the question, the hub closes, and the ask runs to its timeout (12 s by default) and returns `ErrTimeout`. The refusal is known within a second: `WSSTransport` now keeps it per connection (`hubLink` in `hub_link.go`).
+- **Proposal:** let the ask's collector also wait on the link its question went out on, and return the link's refusal (`*ClientKeyRejectedError`, `ErrHubRefused`) or `ErrConnection` when it ends before any answer. Same for `Query`.
+- **Impact:** small; an error 11 seconds sooner and with the real reason. Needs care with the question's wait for a link that comes back (`question.go`).
+
+## Let `HubSession.Connect` use the per-connection verdict
+
+- **Problem:** `HubSession.settle()` (`session.go`) decides "still up after the window" with its own timer, looking at `Alive(client)` from another goroutine. `Client` now has the answer from the goroutine that reads the socket.
+- **Proposal:** when the session's client is a `*Client` over a transport that keeps a verdict, wait on that verdict; keep the timer for other clients and for `WithSettle` values other than the default.
+- **Impact:** small; one rule instead of two, and no window that ends before the reader has run.

@@ -445,13 +445,32 @@ func (c *Client) runOwned(ctx context.Context, cleanupOnError bool, operation fu
 	}
 }
 
+// Healthcheck reports the link's health. It never reports a link the hub
+// refused as up: on a WebSocket link that has just opened with an XX
+// handshake it first waits for the hub's word, as HealthcheckContext does,
+// for at most DefaultHubSettle after the handshake. A refused link reads not
+// connected, with the refusal as LastError. Use HealthcheckContext to bound
+// the wait or to get the refusal as an error.
 func (c *Client) Healthcheck() TransportHealth {
-	return c.Transport.Healthcheck()
+	health, _ := c.HealthcheckContext(context.Background())
+	return health
 }
 
+// Emit sends one event and does not wait for an answer. It returns nil only
+// when the frame was written and the hub is known to hold the session: on a
+// WebSocket link the hub has not spoken on since an XX handshake, that is up
+// to DefaultHubSettle after the handshake. A hub that refused the link is
+// ErrHubRefused, or a *ClientKeyRejectedError when it refused this client's
+// key; a link that dropped before the hub's word is ErrConnection. The frame
+// is written once and never again. A nil return says the hub kept the
+// connection, not that it acted on the event.
 func (c *Client) Emit(ctx context.Context, eventType string, data Data, eventContext Context) error {
+	sendCtx, cancel := context.WithTimeout(ctx, 20*time.Second)
+	defer cancel()
 	if eventType != EventRecognizerLoopUtterance {
-		return c.emit(ctx, eventType, data, eventContext)
+		return c.publish(sendCtx, true, func(writing context.Context) error {
+			return c.Transport.EmitBus(writing, eventType, data, c.contextWithIdentityMetadata(eventContext))
+		})
 	}
 	// A fire-and-forget utterance: nothing will wait on it, but the hub may
 	// refuse it, and that refusal carries no request id.
@@ -466,11 +485,9 @@ func (c *Client) Emit(ctx context.Context, eventType string, data Data, eventCon
 	// hub already holds the frame, and the hub refuses what it holds. A record
 	// that need not have been there costs an ask its deadline; a missing one
 	// ends a question the hub never refused.
-	sendCtx, cancel := context.WithTimeout(ctx, 20*time.Second)
-	defer cancel()
-	return c.runOwned(sendCtx, true, func() error {
+	return c.publish(sendCtx, true, func(writing context.Context) error {
 		c.recordUntrackedSend()
-		return c.Transport.EmitBus(sendCtx, eventType, data, c.contextWithIdentityMetadata(eventContext))
+		return c.Transport.EmitBus(writing, eventType, data, c.contextWithIdentityMetadata(eventContext))
 	})
 }
 
@@ -607,7 +624,9 @@ func (c *Client) closedBeforeReady() error {
 }
 
 // emit publishes without recording a fire-and-forget utterance: the ask uses
-// it for its own, which it tracks for as long as it waits.
+// it for its own, which it tracks for as long as it waits. It does not wait
+// for the hub's word on the link either: an ask waits for its answer, and
+// fails when none comes.
 func (c *Client) emit(ctx context.Context, eventType string, data Data, eventContext Context) error {
 	sendCtx, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()

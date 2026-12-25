@@ -105,6 +105,17 @@ These topics have no counterpart on the documentation page, so a short version s
   did not come from a file, beside the SDK config file. Back up that directory, not only the
   config directory, and do not regenerate a paired client's key. A hub that pinned another key
   refuses this one with `*thalovant.ClientKeyRejectedError`.
+- **What a send's `nil` means.** `Emit`, `SendUtterance`, `SendAction`, `SendCode`, `Reply`,
+  `Propagate`, `Escalate` and `Broadcast` return `nil` only when the frame was written and the hub
+  kept the connection. It does not say the hub acted on the event. On a WebSocket link that has
+  just opened with a first-contact handshake, the hub accepts this client's key by saying nothing
+  and refuses it by closing, so the first send waits until the link has stayed open 750 ms after
+  the handshake, or until the hub sends a frame. Later sends, a paired link, HTTP polling and
+  MQTT do not wait. A link the hub refused returns `*thalovant.ClientKeyRejectedError` or
+  `thalovant.ErrHubRefused`; one that dropped first returns `thalovant.ErrConnection`; a context
+  that ended during the wait returns `thalovant.ErrTimeout`. The frame is never written twice.
+  `Healthcheck()` waits the same way and never reports a refused link as up;
+  `HealthcheckContext(ctx)` also returns the refusal as an error.
 
 ## Signing in through the browser
 

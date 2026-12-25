@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"net/url"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/gorilla/websocket"
@@ -60,6 +61,14 @@ type WSSTransport struct {
 	receiveMu      sync.Mutex
 	attempt        *wssConnectionAttempt
 	mu             sync.RWMutex
+
+	// link is the current connection's standing with the hub, and watch the
+	// connection under its reader, which ends the settle window (hub_link.go).
+	// Both are replaced with every connection attempt.
+	link  *hubLink
+	watch *settleConn
+	// dial replaces the TCP dial of the next connection; tests set it.
+	dial func(ctx context.Context, network, address string) (net.Conn, error)
 
 	// generation identifies one connection attempt. Disconnect does not wait
 	// for readLoop to exit, so a loop from a previous attempt can still be
@@ -184,7 +193,8 @@ func (t *WSSTransport) connectGeneration(ctx context.Context, generation uint64)
 	if err != nil {
 		return err
 	}
-	conn, response, err := websocket.DefaultDialer.DialContext(ctx, endpointURL, nil)
+	dialer, watched := t.settleDialer()
+	conn, response, err := dialer.DialContext(ctx, endpointURL, nil)
 	if err != nil {
 		if response != nil && response.Body != nil {
 			_ = response.Body.Close()
@@ -204,10 +214,12 @@ func (t *WSSTransport) connectGeneration(ctx context.Context, generation uint64)
 		return fmt.Errorf("%w: connection retired during dial", ErrConnection)
 	}
 	t.conn, t.connected = conn, true
+	t.watch = watched.Load()
+	link := t.link
 	t.connection.markOpen(time.Now(), true)
 	ready, closed := t.handshakeReady, t.readDone
 	t.mu.Unlock()
-	go t.readLoop(context.Background(), conn, generation)
+	go t.readLoop(context.Background(), conn, generation, link)
 	select {
 	case <-ctx.Done():
 		return fmt.Errorf("%w: %w", ErrTimeout, ctx.Err())
@@ -259,6 +271,9 @@ func (t *WSSTransport) Disconnect(_ context.Context) error {
 	t.conn, t.connected, t.handshake = nil, false, false
 	t.session, t.noiseHandshake, t.serverHello, t.nodeID = nil, nil, nil, ""
 	t.connection.close()
+	// Before the socket goes, so a send waiting on this link wakes as the
+	// teardown starts. A refusal already read from the hub stands.
+	t.link.end(nil)
 	t.mu.Unlock()
 	if pending != nil {
 		pending.cancel()
@@ -301,6 +316,13 @@ func (t *WSSTransport) Healthcheck() TransportHealth {
 		health.LastError = t.lastError.Error()
 	}
 	return health
+}
+
+// currentLink is the link of the latest connection, nil before the first.
+func (t *WSSTransport) currentLink() *hubLink {
+	t.mu.RLock()
+	defer t.mu.RUnlock()
+	return t.link
 }
 
 func (t *WSSTransport) ConnectionInfo() TransportConnectionInfo {
@@ -351,9 +373,13 @@ func (t *WSSTransport) IsHandshakeComplete() bool {
 	return t.handshake
 }
 
-func (t *WSSTransport) readLoop(ctx context.Context, conn *websocket.Conn, generation uint64) {
+func (t *WSSTransport) readLoop(ctx context.Context, conn *websocket.Conn, generation uint64, link *hubLink) {
 	ctx = context.WithValue(ctx, wssGenerationKey{}, generation)
 	defer t.signalReadDone(generation)
+	// However the reader stops, its link is over. recordReadFailure has
+	// already given the verdict when the connection was still the current
+	// one; this is for a reader that outlived it.
+	defer link.end(fmt.Errorf("%w: the link to the hub closed before the hub was known to hold the session", ErrConnection))
 	for {
 		select {
 		case <-ctx.Done():
@@ -397,6 +423,11 @@ func (t *WSSTransport) handleRawMessage(ctx context.Context, raw []byte) error {
 		t.mu.Lock()
 		if t.generationCurrentLocked(ctx) {
 			t.heard = true
+			// Only a session the hub accepted has these keys on its side.
+			t.link.hold()
+			if t.watch != nil {
+				t.watch.forget()
+			}
 		}
 		t.mu.Unlock()
 		if !complete {
@@ -670,10 +701,71 @@ func (t *WSSTransport) continueNoiseHandshake(ctx context.Context, noiseParams m
 	if !t.handshake {
 		t.handshake = true
 		t.handshakeAt = time.Now()
+		t.openSettleWindowLocked()
 		close(t.handshakeReady)
 	}
 	t.mu.Unlock()
 	return nil
+}
+
+// openSettleWindowLocked starts the wait for the hub's word on the handshake
+// that just ended; t.mu is held, on the reading goroutine.
+//
+// After KK there is nothing to wait for: the hub could only write the answer
+// this client just read with the client's pinned key and the shared secret.
+// After XX the hub has yet to read this client's key, and says nothing when
+// it accepts it: the link counts once the reader finds it still open and
+// silent DefaultHubSettle from now, or as soon as the hub sends a frame.
+func (t *WSSTransport) openSettleWindowLocked() {
+	link := t.link
+	if t.pattern != noisePatternXX || t.heard {
+		link.hold()
+		return
+	}
+	until := t.handshakeAt.Add(DefaultHubSettle)
+	if t.watch != nil {
+		t.watch.watch(until, link.hold)
+		return
+	}
+	// No connection of this transport's under the reader to ask. Every dial
+	// goes through settleDialer, so this is not expected; a timer is the most
+	// that can be done, and it does nothing on a link that has ended.
+	time.AfterFunc(time.Until(until)+settleConfirm, link.hold)
+}
+
+// settleDialer is the dialer for one connection: gorilla's default one, with
+// the connection it dials wrapped in a settleConn, which is left in the
+// returned pointer.
+func (t *WSSTransport) settleDialer() (*websocket.Dialer, *atomic.Pointer[settleConn]) {
+	dialer := *websocket.DefaultDialer
+	watched := &atomic.Pointer[settleConn]{}
+	wrap := func(dial func(context.Context, string, string) (net.Conn, error)) func(context.Context, string, string) (net.Conn, error) {
+		return func(ctx context.Context, network, address string) (net.Conn, error) {
+			conn, err := dial(ctx, network, address)
+			if err != nil {
+				return nil, err
+			}
+			settling := &settleConn{Conn: conn}
+			watched.Store(settling)
+			return settling, nil
+		}
+	}
+	plain := dialer.NetDialContext
+	switch {
+	case t.dial != nil:
+		plain = t.dial
+	case plain != nil:
+	case dialer.NetDial != nil:
+		legacy := dialer.NetDial
+		plain = func(_ context.Context, network, address string) (net.Conn, error) { return legacy(network, address) }
+	default:
+		plain = (&net.Dialer{}).DialContext
+	}
+	dialer.NetDialContext = wrap(plain)
+	if dialer.NetDialTLSContext != nil {
+		dialer.NetDialTLSContext = wrap(dialer.NetDialTLSContext)
+	}
+	return &dialer, watched
 }
 
 // pinServerKey enforces trust on first use: the first key seen for a node id is
@@ -775,16 +867,24 @@ func (t *WSSTransport) sendCleartext(ctx context.Context, message HiveMessage) e
 	if err != nil {
 		return err
 	}
-	return t.writeGeneration(ctx, generation, conn, func() error { return conn.WriteMessage(websocket.TextMessage, raw) })
+	return t.writeGeneration(ctx, generation, conn, nil, func() error { return conn.WriteMessage(websocket.TextMessage, raw) })
 }
 
 func (t *WSSTransport) sendHiveMessage(ctx context.Context, message HiveMessage, _ bool) error {
 	t.mu.RLock()
-	generation, session, conn := t.generation, t.session, t.conn
+	generation, session, conn, link := t.generation, t.session, t.conn, t.link
 	current := t.generationCurrentLocked(ctx)
 	_, scoped := ctx.Value(wssGenerationKey{}).(uint64)
 	authenticated := t.handshake || scoped && message.MsgType == "hello"
 	t.mu.RUnlock()
+	if scoped {
+		// The reader's own HELLO: nobody waits on it, least of all the reader.
+		link = nil
+	}
+	// Taken with the connection this frame is written to, and before the
+	// write: the hub's refusal can be read, and the caller can close the
+	// client, before the send looks again.
+	noteSentLink(ctx, link)
 	if !current {
 		return notSent(staleWSSGeneration())
 	}
@@ -795,7 +895,7 @@ func (t *WSSTransport) sendHiveMessage(ctx context.Context, message HiveMessage,
 	if err != nil {
 		return err
 	}
-	return t.writeGeneration(ctx, generation, conn, func() error {
+	return t.writeGeneration(ctx, generation, conn, link, func() error {
 		return session.sendMessage(raw, true, func(frame []byte) error { return conn.WriteMessage(websocket.BinaryMessage, frame) })
 	})
 }
@@ -805,7 +905,12 @@ const wssWriteTimeout = 20 * time.Second
 
 // Cancellation while queued never advances a cipher. After admission, failed or
 // cancelled writes poison only this captured generation, because delivery is uncertain.
-func (t *WSSTransport) writeGeneration(ctx context.Context, generation uint64, conn *websocket.Conn, write func() error) error {
+//
+// link is the link an application frame goes out on, nil for the handshake's
+// own frames. A write to it that fails says the link is gone, not why, and
+// its reader may hold the hub's close: the reader gets closeCodeGrace to end
+// the session with the hub's verdict before the socket is taken from it.
+func (t *WSSTransport) writeGeneration(ctx context.Context, generation uint64, conn *websocket.Conn, link *hubLink, write func() error) error {
 	if conn == nil {
 		return notSent(fmt.Errorf("%w: HiveMind WSS transport is not connected", ErrConnection))
 	}
@@ -847,6 +952,7 @@ func (t *WSSTransport) writeGeneration(ctx context.Context, generation uint64, c
 		return err
 	}, func(err error) {
 		if err != nil {
+			link.wait(context.Background(), closeCodeGrace)
 			t.poisonGeneration(generation, conn, err)
 		}
 		t.writeMu.Unlock()
@@ -920,6 +1026,10 @@ func (t *WSSTransport) beginConnectionLocked() *websocket.Conn {
 	old := t.conn
 	t.conn = nil
 	t.generation++
+	// The connection this one replaces is over, on this side if the hub had
+	// not ended it; its verdict stays with whoever still holds its link.
+	t.link.end(nil)
+	t.link, t.watch = newHubLink(), nil
 	t.lastError = nil
 	t.closedRefused = false
 	t.closedKeyRejected = false
@@ -943,6 +1053,8 @@ func (t *WSSTransport) beginConnectionLocked() *websocket.Conn {
 // connection is still the current one. A loop left over from a previous attempt
 // would otherwise overwrite lastError and mark a fresh connection failed.
 func (t *WSSTransport) recordReadFailure(generation uint64, err error) {
+	// Worded before the lock is taken: naming the key folders reads the disk.
+	keyRejection := clientKeyRejected(t.NoiseStateDir, t.Identity)
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	if t.generation != generation || !t.connected {
@@ -955,19 +1067,46 @@ func (t *WSSTransport) recordReadFailure(generation uint64, err error) {
 		code = closed.Code
 	}
 	// The close's own time decides: gorilla learns the code with the close,
-	// so it is never late here.
+	// so it is never late here. The reader ends the settle window itself, by
+	// finding the socket silent after it; while it has not, this close was in
+	// the socket first, however late the reader came to it.
+	sinceHandshake := time.Since(t.handshakeAt)
+	if settled, _, _ := t.link.verdict(); !settled && sinceHandshake > DefaultHubSettle {
+		sinceHandshake = DefaultHubSettle
+	}
 	t.closedRefused = errors.Is(err, ErrHubRefused) ||
-		closeRefuses(code, !t.handshake, time.Since(t.handshakeAt), 0, t.heard)
+		closeRefuses(code, !t.handshake, sinceHandshake, 0, t.heard)
 	// A refusal once this client has sent the last message of an XX
 	// handshake, with nothing from the hub since: the hub read this client's
 	// static key and refused it (it pinned another one for the connection).
 	t.closedKeyRejected = t.closedRefused && t.pattern == noisePatternXX && t.finalSent && !t.heard &&
 		!errors.Is(err, ErrHubRefused)
+	// The verdict goes to the link with the pattern and the frames of the
+	// connection it ended: the next dial resets them. It is given under the
+	// same lock that marks the transport down, so a send that finds no
+	// connection finds the reason with it.
+	t.link.end(t.endedLocked(err, keyRejection))
 	t.connected = false
 	t.handshake = false
 	t.session = nil
 	t.noiseHandshake = nil
 	t.connection.fail(time.Now(), err)
+}
+
+// endedLocked is what the end of the current connection means to a send or a
+// health check that waits on its link: the hub's refusal, worded as Connect
+// words it, or a drop. recordReadFailure has classified cause; t.mu is held.
+func (t *WSSTransport) endedLocked(cause error, keyRejection *ClientKeyRejectedError) error {
+	switch {
+	case t.closedKeyRejected:
+		return keyRejection
+	case errors.Is(cause, ErrHubKeyChanged), errors.Is(cause, ErrHubRefused):
+		// This SDK's own verdict on the handshake, already worded.
+		return cause
+	case t.closedRefused:
+		return fmt.Errorf("%w: %w: the hub closed the link right after the handshake: it does not accept these credentials, or not yet", ErrConnection, ErrHubRefused)
+	}
+	return fmt.Errorf("%w: the link to the hub closed before the hub was known to hold the session: %v", ErrConnection, cause)
 }
 
 // refusalCloseCodes are how a hub closes a socket whose credentials it

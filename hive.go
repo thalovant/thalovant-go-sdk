@@ -268,8 +268,9 @@ func (c *Client) sendHive(ctx context.Context, kind, eventType string, data Data
 	}
 	// Nested on purpose: a hub reads message.payload as a HiveMessage of its own
 	// and rewrites the route on it, so a flat frame loses the route.
-	return c.runOwned(ctx, false, func() error {
-		return transport.SendHiveMessage(ctx, HiveMessage{
+	// Like Emit, it returns once the hub is known to hold the session.
+	return c.publish(ctx, false, func(writing context.Context) error {
+		return transport.SendHiveMessage(writing, HiveMessage{
 			MsgType: kind,
 			Payload: map[string]any{
 				"msg_type": "bus",

@@ -78,3 +78,21 @@ Announce-only text spoken aloud on a hub's speakers. Not a certified safety syst
 - `GetBridgeAvatar` reads at most 4 MiB; a body cut short is an `*APIError` ("incomplete response body") on every control-plane call.
 
 **Managed hub recovery.** `Ask` normally waits 12 seconds. Only a matching recovery notice before any answer grants up to 45 additional seconds once. An explicit `RequestOptions.Timeout` or cancellation still limits the call. The client never repeats the command.
+
+## Sends and the hub's word on a link (`hub_link.go`, `transport_wss.go`; 0.17.16)
+
+| | |
+| :--- | :--- |
+| Fire-and-forget sends | `Client.Emit`, `Reply`, `SendUtterance`, `SendAction`, `SendCode`; the same on `Conversation`; `Propagate`, `Escalate`, `Broadcast`; `HubSession.Emit`, `HubSession.Reply` |
+| `nil` means | the frame was written once and the hub is known to hold the session |
+| The hub holds the session when | the handshake was KK; or the hub sent a frame that decrypted; or the link is still open `DefaultHubSettle` (750 ms) after the handshake |
+| First send on a silent XX link | returns about 775 ms after the handshake (750 ms + `settleConfirm` 25 ms) |
+| Close 1000, 1008 or no status before any hub frame | after XX: `*ClientKeyRejectedError` (`ErrClientKeyRejected`, `ErrHubRefused`, `ErrConnection`); otherwise `ErrHubRefused` |
+| Any other close before the hub's word | `ErrConnection` |
+| Caller's context ends during the wait | `ErrTimeout`; the link stays up; nothing is written again |
+| Caller's own `Close` during the wait | `nil` when nothing was heard from the hub; a refusal already read is returned |
+| Longest wait | the caller's context, and 5 s (`hubSettleLimit`) |
+| `Client.Healthcheck()` | waits for the same signals; a refused link reads not connected, refusal in `LastError` |
+| `Client.HealthcheckContext(ctx)` | the same, with the refusal as the error; unconfirmed link: `HandshakeComplete: false`, "not confirmed" |
+| Not waited for | `Connect`, `Ask`, `Query`; HTTP polling; MQTT; a transport of your own |
+| Tests | `sent_means_accepted_test.go`, `hub_link_test.go` |
