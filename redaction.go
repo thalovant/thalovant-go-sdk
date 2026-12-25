@@ -20,7 +20,10 @@ import (
 // identity-file and wire form and must keep the real values. LogValue therefore
 // protects an Identity logged as a direct slog attribute only: one nested in a
 // map, a slice or a struct is encoded by slog.JSONHandler with encoding/json
-// and keeps its secrets, so do not log such containers.
+// and keeps its secrets, so do not log such containers. The same goes for the
+// other types here, BootstrapIdentityResult excepted, and for a struct of the
+// caller's that holds one in an unexported field: fmt may not call methods
+// there and prints the fields. Identity.Summary() is safe in any container.
 
 // writeRedacted writes plain for every verb, quoted for %q, and goSyntax for %#v.
 func writeRedacted(state fmt.State, verb rune, plain string, goSyntax string) {
@@ -34,84 +37,72 @@ func writeRedacted(state fmt.State, verb rune, plain string, goSyntax string) {
 	}
 }
 
-// urlPrefix is what precedes a URL's authority: after any leading whitespace,
-// "scheme:" and one or more slashes or backslashes, or "//" with no scheme.
-var urlPrefix = regexp.MustCompile(`^[ \t\r\n]*(?:([A-Za-z][A-Za-z0-9+.-]*):[/\\]*|//)`)
+// urlLead is what a URL reader skips before a URL: control characters and spaces.
+const urlLead = `[\x00-\x20\x{85}\p{Z}]*`
+
+// strictUserinfo reads "//" with or without a scheme: only "/", "?" and "#" end
+// the authority. looseUserinfo reads the other spellings, where a backslash ends
+// it too. A special scheme takes any number of slashes, none included
+// ("https:user:pw@host" is "https://user:pw@host" to a URL reader). Another
+// scheme has an authority only after two: in "mqtt:/alice@host" and
+// "mqtt:///topic@name" the "@" is in the path.
+var (
+	strictUserinfo = regexp.MustCompile(`^(` + urlLead + `(?:[A-Za-z][A-Za-z0-9+.-]*:)?//)[^/?#]*@`)
+	looseUserinfo  = regexp.MustCompile(`(?i)^(` + urlLead + `(?:(?:https?|wss?|ftp|file):[/\\]*|[a-z][a-z0-9+.\-]*:[/\\]{2}))[^/\\?#]*@`)
+)
 
 // redactURLUserinfo strips user:password@ from a string that is a URL carrying
 // it, for display, and nothing else.
 //
-// Only the userinfo is cut out of the authority (everything up to its last
-// "@"), so the host is kept as written: an IPv6 address keeps its brackets,
-// and a port that is no number, or an empty host, does not make the value
-// unparseable and so unredacted ("user:pw@:8443" loses "user:pw@" too). The
-// path, the query and the fragment are kept as written. A URL has a scheme or
-// is a scheme-less "//" reference; any other string, and a URL with no
-// userinfo, is returned exactly as it was given, so a credential-free URL
-// keeps its spelling (no trailing-slash churn). It matches
-// thalovant-python-sdk 0.14.2's _redact_credentials. A backslash ends the
-// authority only for a special scheme (http, https, ws, wss, ftp, file, or none
-// written); for any other ("mqtt://user:pw\@host") it is part of the userinfo.
-// A copy without tabs and newlines is read too, as the WHATWG URL parser drops
-// them; it only locates the credentials, and the cut is made in the original
-// text, so the rest stays as written.
+// Only the userinfo is cut out, up to and with the last "@" of the authority.
+// Every other character stays as written, control characters and line breaks
+// included, so an IPv6 address keeps its brackets and a port that is no number
+// does not make the value unreadable and so unredacted. A URL reader drops tabs
+// and line breaks before it reads a URL, so the userinfo is looked for in a copy
+// without them and cut out of the original. The path, the query and the
+// fragment are not redacted. Same rules as the Python SDK's _redact_credentials.
 func redactURLUserinfo(value string) string {
-	if from, to, ok := userinfoSpan(value); ok {
-		return value[:from] + value[to:]
-	}
-	// The WHATWG URL parser drops every tab and newline, so "ht\ttps://user:pw@host"
-	// is a URL with userinfo there: read the copy without them too, and cut
-	// from the original.
-	if !strings.ContainsAny(value, "\t\n\r") {
-		return value
-	}
-	var squeezed strings.Builder
-	origin := make([]int, 0, len(value)+1)
+	var flat strings.Builder
+	kept := make([]int, 0, len(value))
 	for at := 0; at < len(value); at++ {
 		if c := value[at]; c == '\t' || c == '\n' || c == '\r' {
 			continue
 		}
-		squeezed.WriteByte(value[at])
-		origin = append(origin, at)
+		flat.WriteByte(value[at])
+		kept = append(kept, at)
 	}
-	origin = append(origin, len(value))
-	if from, to, ok := userinfoSpan(squeezed.String()); ok {
-		return value[:origin[from]] + value[origin[to]:]
+	match := strictUserinfo.FindStringSubmatchIndex(flat.String())
+	if match == nil {
+		match = looseUserinfo.FindStringSubmatchIndex(flat.String())
 	}
-	return value
+	if match == nil {
+		return value
+	}
+	return value[:kept[match[3]]] + value[kept[match[1]-1]+1:]
 }
 
-// specialSchemes end their authority at a backslash, as the URL standard has it.
-var specialSchemes = map[string]bool{"http": true, "https": true, "ws": true, "wss": true, "ftp": true, "file": true}
+// secretKeyMarkers are what a metadata key contains when it names a secret, the
+// same list as the Python SDK's. The caller and the API choose the keys.
+var secretKeyMarkers = []string{
+	"password", "passwd", "secret", "token", "credential", "authorization",
+	"apikey", "accesskey", "cryptokey", "privatekey", "sessionkey",
+}
 
-// userinfoSpan is the byte range of the "user:password@" of value's authority,
-// from the authority's start to just after its last "@". "/", "?" and "#" end
-// the authority for every scheme; a backslash only for a special one.
-func userinfoSpan(value string) (from, to int, ok bool) {
-	match := urlPrefix.FindStringSubmatch(value)
-	if match == nil {
-		return 0, 0, false
-	}
-	special := match[1] == "" || specialSchemes[strings.ToLower(match[1])]
-	// A special scheme needs no slash ("https:user:pw@host" is "https://user:pw@host"
-	// to a URL reader); any other scheme needs at least one slash or backslash.
-	if !special && strings.HasSuffix(match[0], ":") {
-		return 0, 0, false
-	}
-	start := len(match[0])
-	end := start
-	for end < len(value) {
-		c := value[end]
-		if c == '/' || c == '?' || c == '#' || (special && c == '\\') {
-			break
+// isSecretMetadataKey reads key without case and punctuation, so "API-Key",
+// "api_key" and "apiKey" are one name.
+func isSecretMetadataKey(key string) bool {
+	plain := strings.Map(func(r rune) rune {
+		if (r >= 'a' && r <= 'z') || (r >= '0' && r <= '9') {
+			return r
 		}
-		end++
+		return -1
+	}, strings.ToLower(key))
+	for _, marker := range secretKeyMarkers {
+		if strings.Contains(plain, marker) {
+			return true
+		}
 	}
-	at := strings.LastIndex(value[start:end], "@")
-	if at < 0 {
-		return 0, 0, false
-	}
-	return start, start + at + 1, true
+	return false
 }
 
 // redactAuthorizationState replaces the state query parameter of an
@@ -149,6 +140,22 @@ func (m MqttBrokerCredentials) GoString() string { return "thalovant." + m.Strin
 func (m MqttBrokerCredentials) Format(state fmt.State, verb rune) {
 	writeRedacted(state, verb, m.String(), m.GoString())
 }
+
+// String renders the endpoint without a user:password@.
+func (e SelectedHubEndpoint) String() string {
+	return fmt.Sprintf("SelectedHubEndpoint{Protocol:%s Endpoint:%q}", e.Protocol, redactURLUserinfo(e.Endpoint))
+}
+
+// GoString keeps %#v from printing a user:password@ in the endpoint.
+func (e SelectedHubEndpoint) GoString() string { return "thalovant." + e.String() }
+
+// Format redacts the endpoint under every fmt verb.
+func (e SelectedHubEndpoint) Format(state fmt.State, verb rune) {
+	writeRedacted(state, verb, e.String(), e.GoString())
+}
+
+// LogValue makes log/slog record the redacted form.
+func (e SelectedHubEndpoint) LogValue() slog.Value { return slog.StringValue(e.String()) }
 
 // LogValue makes log/slog record the redacted form, never the secrets.
 func (m MqttBrokerCredentials) LogValue() slog.Value { return slog.StringValue(m.String()) }

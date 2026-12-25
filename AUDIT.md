@@ -1,3 +1,23 @@
+## 2026-12-25 - Fixed: a question's time was counted in pieces, and running out of it took the link down
+
+Evidence: `question_deadline_test.go` on 0.17.16 (commit `5db0907`): all 8 tests fail.
+
+- `HubSession.Ask()` (`session.go`) bounded neither the wait for the session nor the first dial by `Timeout`, and treated its own "too late, not sent" as a broken connection. Now `callWith` has a limit, and an error that carries `errNothingSent` on a live client keeps the client.
+- `Client.askWithBudget()` (`client.go`) opened a second recovery window after the session's. `ensureForQuestion` now hands its `questionWait` over.
+- The end of the window was looked at before the wait for `connectionGate` and the transports' send locks, not after. `questionSend` (`question.go`) is asked just before the first byte (`Client.emit`, `WSSTransport.writeGeneration`, `noiseChannel.sendRetiring`), and withdraws a question that is still queued.
+- `linkProven` was one flag. `linkProof` numbers the connections, so an older wait cannot erase a newer one, and `Client.Close()` clears it again once a running `Connect` is done.
+- `MqttBrokerCredentials.String()` and `Map(false)` (`identity.go`) printed the broker URL as written, `user:password@` included, and `Identity.Summary()` copied the metadata as it was. Both now follow the Python SDK. Test: `TestIdentitySummaryIsSafeInALoggedContainer`.
+- `redactURLUserinfo` (`redaction.go`) cut a line break directly after the `@` along with the credentials, cut the path of `mqtt:/alice@example.com` as if it were a login, missed a URL behind a control character, and showed a password that holds a backslash. `IdentityFromMap` (`identity.go`) let a blank `default_port` hide a filled `port`. Both now follow thalovant-python-sdk #135 (`docs/question-deadlines-porting.md`), and `SelectedHubEndpoint` prints without `user:password@`. Tests: `redactionCases` and `TestABlankPortHidesNoOther` in `parity_0_14_2_test.go`.
+
+Still open:
+
+- **A secret-bearing value inside a logged map, slice or struct** keeps its secrets in `slog.JSONHandler`: `encoding/json` asks `MarshalJSON`, not `LogValue`, and `json.Marshal(identity)` is how an identity file is saved, so it cannot redact. `fmt` prints the secrets of a value held in an unexported field of the caller's struct, where it may not call methods. `FAQ.md` says what to log instead.
+- **Closing a failed link is not inside the timeout.** After a question that did reach the wire fails, the session closes the client before `Ask` returns. That is immediate, except while a frame is stuck in the socket: then it takes up to the client's `ConnectTimeout`.
+- **A `connect` function that ignores its context** holds `Ask` until it returns. The link it makes is kept for the next call.
+- **A transport of your own** cannot say that a question is still queued inside it, so once it has the question the SDK assumes the hub may have it.
+- **A `connect` function that returns a client which is not connected yet.** The client makes the link itself, and when that fails the question ends at once. A Python session asks again inside the 6 seconds.
+- **A printed `BootstrapIdentityResult` still shows the client answer**, its secrets replaced. The Python SDK leaves the client out of its printed form.
+
 ## 2026-12-24 - Fixed: a send, and the health check, reported success on a link the hub refused
 
 Found in the Python SDK (thalovant-python-sdk #134) and present here. After an XX handshake the client's key travels in the last handshake message; the hub accepts it by saying nothing and refuses it by closing. `Client.Emit()` (`client.go`) went to `WSSTransport.sendHiveMessage()` (`transport_wss.go`) and returned `nil` once the frame was written, so a send made before the hub's close arrived was reported sent and lost. `Client.Healthcheck()` returned the transport's flags, which said connected. The refusal was only read by `Connect`.
@@ -65,7 +85,7 @@ Evidence: `go test` before the fix failed `TestSecretBearingTypesRedactUnderEver
 
 ## 2026-11-11 — Intercom (0.16.0): `APIError.Problem` keeps the whole API body (review L5)
 
-Fixed in 0.17.9 for the intercom routes: `apiErrorForRoute` (`control.go`) removes `input` and `ctx` at any depth before `Problem` is made, so a caller who logs `Problem` itself no longer writes an announcement. Every other route keeps the whole body on purpose (the shared vectors require it): `Problem` of a non-intercom 422 can still hold the request as sent, and `fmt`, `slog` and `json.Marshal` of the error omit it (0.17.7).
+Fixed in 0.17.9 for the intercom routes: `apiErrorForRoute` (`control.go`) removes `input` and `ctx` at any depth before `Problem` is made, so a caller who logs `Problem` itself no longer writes what the API echoed under those names (corrected 2026-12-25: a person's words in any other member, such as `message`, stay). Every other route keeps the whole body on purpose (the shared vectors require it): `Problem` of a non-intercom 422 can still hold the request as sent, and `fmt`, `slog` and `json.Marshal` of the error omit it (0.17.7).
 
 Test run behind these entries: `go test -count=1 ./...` (Go 1.26, linux/amd64, 2026-11-11): 504 top-level tests, 503 passed, 0 failed, 1 skipped (`TestNoiseInteropAgainstLiveHub`); `gofmt` and `go vet` (linux, windows, darwin) clean.
 

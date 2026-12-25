@@ -1,5 +1,30 @@
 # Changelog
 
+## 0.17.17 — Unreleased
+
+**One question, one deadline.** From the automated review comments still open on merged pull requests. The release workflow bumps `VERSION` and `version.go`.
+
+What may change for you:
+
+- `HubSession.Ask` with a `Timeout` (12 seconds when you set none) now ends on time. Before, the wait for the session's other calls and the first dial were not counted, so the call could take much longer. You may see `ErrTimeout` where the call used to end late.
+- The `connect` function you give `NewHubSession` gets a context that ends with the question. It must return when that context ends.
+- Closing a link that failed can still add time to the call, at most the client's `ConnectTimeout`.
+
+What was wrong, and is fixed:
+
+- **A question that ran out of time in line took the link down.** `HubSession.Ask` closed a healthy connection when the question had only waited too long for the link, the session or another send. Now such a question is never written, and the link stays up for the others. With a `RuntimeTransport` of your own this holds until the question is handed to it; after that a timeout does not prove that it was not sent.
+- **Two recovery windows in a row.** A question may wait 6 seconds for a dropped link. The session and then its client each counted their own, so a question could be sent long after the first 6 seconds. It is one window now.
+- **A question could be sent after that window** when another send held the connection. The time is checked again once the send has its turn, just before the first byte.
+- **A wait that ended forgot a newer connection.** If the link had come back inside the window and dropped again, the next question failed at once instead of waiting.
+- **`Close` during a `Connect`** left the client believing it still had a link to wait for, so the next question to an unreachable hub waited 6 seconds.
+- **The broker URL of an identity kept its password in print.** `user:password@` in `MqttBrokerCredentials.Endpoint` is now cut from `fmt`, `log/slog`, `Map(false)` and `Identity.Summary()`, as in every other URL. `Identity.Summary()` also replaces metadata whose key names a secret (password, token, API key and so on), as the Python SDK does; `Summary(true)` of a result and `json.Marshal` keep every value.
+- **Redaction cuts only `user:password@`**, by the same rules as the Python SDK (thalovant-python-sdk #135). Characters right after the `@` stay, `mqtt:/alice@example.com` is shown as it is (the `@` is in the path there), a URL behind a control character is read, and a password that holds a backslash is cut whole. A selected endpoint is printed without it too; its fields and its JSON are unchanged.
+- **A blank port in an identity hid the others.** `{"defaultPort": "", "port": 5681}` gave 5679. The first of `default_port`, `defaultPort`, `port` and `hub_http_port` that is filled now counts; all blank is 5679, and a filled one that is no number is still an error.
+
+Tests: `question_deadline_test.go`, `question_send_test.go`, `parity_0_14_2_test.go`, `TestIdentitySummaryIsSafeInALoggedContainer` in `redaction_test.go`, and `TestSpeechHeardBeforeTheSendExpiresIsKept` in `reply_deadline_test.go` (this one also passes on 0.17.16: speech heard while the send is pending was kept already).
+
+Documentation: `FAQ.md` names every type that keeps its secrets when it is logged inside a map, slice or struct, and what to log instead. The README's example of a repeating announcement called an empty ID a refusal: it can also be a lost answer, to be repeated with the same key; and it now reports a failed cancel. `FAQ.md` said `Summary(true)` keeps every URL as written; `data_plane_endpoints` lose `user:password@` there too. The note on intercom errors promised more than the filter does; see the correction under 0.17.9.
+
 ## 0.17.16 — Unreleased
 
 **A send that returns means the hub kept the connection.** Same rule as the Python SDK (thalovant-python-sdk #134). The release workflow bumps `VERSION` and `version.go`.
@@ -54,7 +79,7 @@ Parity with Python 0.14.2 (reference digest `1c4d9d53a07d`, Python `4c1bf61`; it
 
 - `APIError.ProblemDetail` falls back to the body's `message`: the body's `detail` string, else the `detail` string inside an object `detail`, else the body's `message`, else the `message` inside an object `detail`. The intercom refusals (`urgent_scope_required`, `intercom_urgent_busy`, ...) carry their sentence there. A `detail` sentence still wins.
 - `APIError.Fields` is the string entries of the body's `fields` list **even when it names nothing**: an empty list at the top wins over a `fields` list inside an object `detail`. Before, a top list with no strings let the inner one through.
-- On every route under `/v1/hubs/{id}/intercom` the error body is stripped of every member named `input` or `ctx`, at any depth, before the error, its display line and its `Problem` are made (`apiErrorForRoute` in `control.go`). Other routes keep the whole body. `Problem` on an intercom error therefore no longer holds an announcement's text, a room or a group a person named; `Code`, `ProblemDetail`, `RetryAfter` and the typed kinds are unchanged.
+- On every route under `/v1/hubs/{id}/intercom` the error body is stripped of every member named `input` or `ctx`, at any depth, before the error, its display line and its `Problem` are made (`apiErrorForRoute` in `control.go`). Other routes keep the whole body. `Problem` on an intercom error therefore no longer holds an announcement's text, a room or a group a person named; `Code`, `ProblemDetail`, `RetryAfter` and the typed kinds are unchanged. (Corrected 2026-12-25: only what sits under `input` and `ctx` is removed. A person's words the API puts in another member, such as `message`, stay in `Problem` and can show in `Error()`.)
 - `NativeSignIn.CodeFrom` compares the callback's port with the redirect URI's, the scheme's default (80 for http, 443 for https) when none is written: `https://host:443/cb` and `https://host/cb` are one address, `http://127.0.0.1:41235/cb` is not `http://127.0.0.1:41234/cb`. A callback that reached another port was not answered by the listener that was asked.
 - `Summary(false)` (and `json.Marshal` of a `BootstrapIdentityResult`) strips `user:password@` from every URL string in `identity.default_master`, `selected_endpoint`, the `hub` and `client` maps (at any depth) and the identity's `data_plane_endpoints`, including a value that does not parse and a scheme-less `//user:pw@host`. Only the userinfo is cut (`redactURLUserinfo` in `redaction.go`): the host is kept as written (IPv6 brackets, a port that is no number, an empty host, the query and the fragment), and a credential-free URL keeps its spelling, trailing slash included. `Identity.Summary()` and `Identity.String()` (so `%v`, `%+v`, `%#v`, `slog`) no longer show `default_master` with its userinfo; `BootstrapIdentityResult.Summary(true)` still does. `HubDataPlaneEndpoints.Map(true)` no longer trims a trailing `/`.
 - `Identity.String`, `GoString` and `%v`/`%+v`/`%#v` no longer print `DefaultMaster`'s userinfo. The redaction also cuts the spellings lenient URL parsers accept: leading whitespace, one slash or backslashes after the scheme (`https:/user:pw@host`), and a tab or newline anywhere (as the WHATWG parser drops them); net/url reads none of these as userinfo, but the text still held the password.

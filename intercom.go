@@ -923,7 +923,9 @@ func (c *ControlPlane) UpdateIntercomSpeaker(ctx context.Context, hubID, clientI
 // keep it: calling Announce again with that same key (and Wait false) replays
 // the stored announcement, with its ID, from the POST alone and does not speak
 // it again; with Wait true the repeat call polls again and can fail the same
-// way. A new key is a different attempt and can speak twice, and a call
+// way. An error with an empty ID is a refusal only when it is an *APIError or
+// was made before the POST; after a lost answer the announcement may exist, and
+// the same key finds it. A new key is a different attempt and can speak twice, and a call
 // without a key may speak it twice. WaitTimeout and
 // PollInterval are checked before anything is sent, and WaitTimeout bounds
 // each poll, so a stalled read cannot carry the wait past it.

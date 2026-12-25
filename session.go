@@ -217,19 +217,26 @@ func (s *HubSession) stateChangeLocked(up bool) func() {
 }
 
 func (s *HubSession) ensure(ctx context.Context) (HubSessionClient, error) {
+	return s.ensureWithin(ctx, ctx)
+}
+
+// ensureWithin is ensure with the dial bounded by limit, which ends no later
+// than ctx. A link that comes up although limit has passed is kept for the next
+// call: only the end of ctx turns it away.
+func (s *HubSession) ensureWithin(ctx, limit context.Context) (HubSessionClient, error) {
 	s.mu.Lock()
 	closed, client := s.closed, s.client
 	s.mu.Unlock()
 	if closed {
 		return nil, ErrConnection
 	}
-	if err := s.cleanup(ctx); err != nil {
+	if err := s.cleanup(limit); err != nil {
 		return nil, err
 	}
 	if client != nil {
 		return client, nil
 	}
-	fresh, err := s.connect(ctx)
+	fresh, err := s.connect(limit)
 	if err == nil && fresh == nil {
 		err = errors.New("hub factory returned no client")
 	}
@@ -743,27 +750,30 @@ func (s *HubSession) Probe(ctx context.Context) error {
 	return err
 }
 func (s *HubSession) call(ctx context.Context, operation func(HubSessionClient) error) error {
-	return s.callWith(ctx, s.ensure, operation)
+	return s.callWith(ctx, ctx, s.ensure, operation)
 }
 
 // ensureForQuestion is ensure for an Ask: when the session has had a link and
 // cannot dial one now, it keeps trying for the question's window. The retry
-// ladder counts the whole wait as the one failure it began with.
-func (s *HubSession) ensureForQuestion(ctx context.Context, deadline time.Time) (HubSessionClient, error) {
+// ladder counts the whole wait as the one failure it began with. limit is ctx
+// bounded by the question's deadline. The window it opened is returned with the
+// client, for the client to go on with; nil when none was needed.
+func (s *HubSession) ensureForQuestion(ctx, limit context.Context) (HubSessionClient, *questionWait, error) {
 	s.mu.Lock()
 	proven := s.linkProven
 	s.mu.Unlock()
-	client, err := s.ensure(ctx)
-	if err == nil || !proven || ctx.Err() != nil || s.isClosed() || !questionWorthWaitingFor(err) {
-		return client, err
+	client, err := s.ensureWithin(ctx, limit)
+	if err == nil || !proven || limit.Err() != nil || s.isClosed() || !questionWorthWaitingFor(err) {
+		return client, nil, err
 	}
 	s.mu.Lock()
 	retryAt, retryWait := s.retryAt, s.retryWait
 	s.mu.Unlock()
+	deadline, _ := limit.Deadline()
 	wait := newQuestionWait(deadline)
-	err, spent := wait.until(ctx, s.isClosed, err, func(bounded context.Context) error {
+	err, spent := wait.until(limit, s.isClosed, err, func(bounded context.Context) error {
 		var attemptErr error
-		client, attemptErr = s.ensure(bounded)
+		client, attemptErr = s.ensureWithin(ctx, bounded)
 		return attemptErr
 	})
 	s.mu.Lock()
@@ -773,13 +783,15 @@ func (s *HubSession) ensureForQuestion(ctx context.Context, deadline time.Time) 
 		if spent && wait.whole {
 			s.linkProven = false
 		}
-		return nil, err
+		return nil, nil, err
 	}
-	return client, nil
+	return client, wait, nil
 }
 
-func (s *HubSession) callWith(ctx context.Context, obtain func(context.Context) (HubSessionClient, error), operation func(HubSessionClient) error) error {
-	if err := s.acquire(ctx); err != nil {
+// callWith runs operation on a live client. limit, which ends no later than
+// ctx, bounds what comes before it: the wait for the session and for the link.
+func (s *HubSession) callWith(ctx, limit context.Context, obtain func(context.Context) (HubSessionClient, error), operation func(HubSessionClient) error) error {
+	if err := s.acquire(limit); err != nil {
 		return err
 	}
 	defer s.release()
@@ -787,7 +799,7 @@ func (s *HubSession) callWith(ctx context.Context, obtain func(context.Context) 
 	client := s.client
 	s.mu.Unlock()
 	if client != nil && !Alive(client) {
-		if err := s.drop(ctx); err != nil {
+		if err := s.drop(limit); err != nil {
 			return err
 		}
 	}
@@ -802,7 +814,10 @@ func (s *HubSession) callWith(ctx context.Context, obtain func(context.Context) 
 	// context ended) says nothing about the link unless the link went down
 	// with it.
 	answered := errors.Is(err, ErrRuntime) || errors.Is(err, ErrNoReply)
-	if err != nil && !answered && (ctx.Err() == nil || !Alive(client)) {
+	// So does a question of which nothing was written: it ran out of time in
+	// line, and others may be using the link.
+	withdrawn := ctx.Err() != nil || errors.Is(err, errNothingSent)
+	if err != nil && !answered && (!withdrawn || !Alive(client)) {
 		err = errors.Join(err, s.drop(ctx))
 	}
 	return err
@@ -818,6 +833,12 @@ func (s *HubSession) Reply(ctx context.Context, event Event, msgType string, dat
 	return s.call(ctx, func(c HubSessionClient) error { return c.Emit(ctx, msgType, data, replyTo(event, eventContext)) })
 }
 
+// Ask sends text and collects the answer. options.Timeout, 12 seconds when it
+// is not set, covers the whole call: waiting for the session's other calls,
+// getting the link, sending and collecting. A question whose time runs out
+// before its first byte is written is never sent, and the link stays up. Only
+// closing a link that failed can add to it, at most the client's
+// ConnectTimeout. The connect function must return when its context ends.
 func (s *HubSession) Ask(ctx context.Context, text string, options AskOptions) (reply Reply, err error) {
 	timeout := options.Timeout
 	implicit := timeout <= 0
@@ -825,24 +846,39 @@ func (s *HubSession) Ask(ctx context.Context, text string, options AskOptions) (
 		timeout = 12 * time.Second
 	}
 	deadline := time.Now().Add(timeout)
-	obtain := func(ctx context.Context) (HubSessionClient, error) { return s.ensureForQuestion(ctx, deadline) }
-	err = s.callWith(ctx, obtain, func(c HubSessionClient) error {
+	limit, cancel := context.WithDeadline(ctx, deadline)
+	defer cancel()
+	var wait *questionWait
+	asked := false
+	obtain := func(ctx context.Context) (client HubSessionClient, err error) {
+		client, wait, err = s.ensureForQuestion(ctx, limit)
+		return client, err
+	}
+	err = s.callWith(ctx, limit, obtain, func(c HubSessionClient) error {
 		// Time spent getting the link back is the question's own time.
 		remaining := time.Until(deadline)
 		if remaining <= 0 {
-			return fmt.Errorf("%w: the link to the hub did not come back in time; the question was not sent", ErrTimeout)
+			return &unsentError{err: fmt.Errorf("%w: the link to the hub did not come back in time; the question was not sent", ErrTimeout)}
+		}
+		if wait != nil && wait.expired() {
+			return &unsentError{err: errQuestionLate()}
 		}
 		if remaining < timeout {
 			options.Timeout = remaining
 		}
+		asked = true
 		var e error
 		if managed, ok := c.(*Client); ok {
-			reply, e = managed.askWithBudget(ctx, text, options, implicit)
+			reply, e = managed.askWithBudget(ctx, text, options, implicit, deadline, wait)
 		} else {
 			reply, e = c.AskWithOptions(ctx, text, options)
 		}
 		return e
 	})
+	if !asked && ctx.Err() == nil && errors.Is(err, context.DeadlineExceeded) && !errors.Is(err, ErrTimeout) {
+		// limit ended the wait for the session or the dial, not ctx.
+		err = fmt.Errorf("%w: the hub session was not ready in time; the question was not sent: %w", ErrTimeout, err)
+	}
 	return
 }
 func (s *HubSession) Emit(ctx context.Context, eventType string, data Data, eventContext Context) error {

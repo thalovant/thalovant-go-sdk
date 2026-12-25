@@ -208,7 +208,7 @@ func TestWaitingExtendsOnlyMatchingImplicitAsk(t *testing.T) {
 			defer cancel()
 			done := make(chan error, 1)
 			go func() {
-				reply, err := (&Client{Transport: transport}).askWithBudget(ctx, "hello", AskOptions{RequestOptions: RequestOptions{Timeout: 100 * time.Millisecond}, ReplySettle: time.Millisecond}, mode != "explicit")
+				reply, err := (&Client{Transport: transport}).askWithBudget(ctx, "hello", AskOptions{RequestOptions: RequestOptions{Timeout: 100 * time.Millisecond}, ReplySettle: time.Millisecond}, mode != "explicit", time.Time{}, nil)
 				if err == nil && (reply.Text != "final" || len(reply.Events) != 1) {
 					err = errors.New("progress leaked into reply")
 				}
@@ -251,8 +251,29 @@ func TestAskGraceOutlastsWriteRetirement(t *testing.T) {
 	// after that. It has to be in before the ask next looks at the link, 250 ms
 	// after the hub's "waiting". A timeout of 200 ms left 5 ms for that, less
 	// than timers are late on a busy machine; 100 ms leaves 105 ms.
-	reply, err := (&Client{Transport: transport}).askWithBudget(ctx, "hello", AskOptions{RequestOptions: RequestOptions{Timeout: 100 * time.Millisecond}, ReplySettle: time.Millisecond}, true)
+	reply, err := (&Client{Transport: transport}).askWithBudget(ctx, "hello", AskOptions{RequestOptions: RequestOptions{Timeout: 100 * time.Millisecond}, ReplySettle: time.Millisecond}, true, time.Time{}, nil)
 	if err != nil || reply.Text != "final" {
+		t.Fatalf("%+v %v", reply, err)
+	}
+}
+
+// The hub says it is waiting and then speaks, all while the send is still
+// pending; the send's own time runs out before the reply settles. What was
+// heard is the answer.
+type spokenWhileSendingTransport struct{ *blockedClientTransport }
+
+func (t *spokenWhileSendingTransport) EmitBus(ctx context.Context, _ string, _ Data, c Context) error {
+	t.streams.bus.publish(Event{Name: "thalovant.runtime.waiting", Context: Context{"request_id": RequestIDFromContext(c), "thalovant_interim": true}})
+	t.streams.bus.publish(Event{Name: EventSpeak, Data: Data{"utterance": "heard"}, Context: c})
+	<-ctx.Done()
+	return ctx.Err()
+}
+
+func TestSpeechHeardBeforeTheSendExpiresIsKept(t *testing.T) {
+	transport := &spokenWhileSendingTransport{newBlockedClientTransport()}
+	transport.ready.Store(true)
+	reply, err := (&Client{Transport: transport}).askWithBudget(context.Background(), "hello", AskOptions{RequestOptions: RequestOptions{Timeout: 100 * time.Millisecond}, ReplySettle: 400 * time.Millisecond}, true, time.Time{}, nil)
+	if err != nil || reply.Text != "heard" {
 		t.Fatalf("%+v %v", reply, err)
 	}
 }

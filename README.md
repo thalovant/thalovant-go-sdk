@@ -342,20 +342,24 @@ urgent, err := api.Announce(ctx, hubID, thalovant.AnnounceOptions{
 })
 
 // Changed your mind, or sent it to the wrong room? Stop it while it is still repeating.
+key := thalovant.NewRequestID()
 sent, err := api.Announce(ctx, hubID, thalovant.AnnounceOptions{
 	Text: "Wake up", Targets: thalovant.AllSpeakers(), Priority: thalovant.IntercomPriorityUrgent,
-	Repeat: &thalovant.IntercomRepeat{Times: 10, IntervalSeconds: 60}, IdempotencyKey: thalovant.NewRequestID(),
+	Repeat: &thalovant.IntercomRepeat{Times: 10, IntervalSeconds: 60}, IdempotencyKey: key,
 })
 if sent.ID == "" {
-	return err // refused (ErrUrgentScopeRequired, ErrUrgentBusy, ...): nothing was accepted, so nothing to cancel
+	// Either refused (ErrUrgentScopeRequired, ErrUrgentBusy, ...), or the answer was lost (the
+	// network, a context that ended) and the announcement may be playing. After a lost answer call
+	// Announce again with the same key: it returns the stored announcement, or sends it if the
+	// API never got it. A new key can speak twice.
+	return err
 }
 // An error can also come back WITH an announcement (the POST was accepted but its answer was
 // malformed): keep the ID, stop it, then report the original error.
 stopped, cancelErr := api.CancelAnnouncement(ctx, hubID, sent.ID) // intercom:send
-if err != nil {
-	return err
+if err = errors.Join(err, cancelErr); err != nil {
+	return err // with cancelErr in it, the announcement may still be repeating
 }
-err = cancelErr
 // stopped.Status == "cancelled"; stopped.HubConfirmed is a *bool: false when the hub could not confirm
 ```
 
@@ -551,6 +555,6 @@ Report vulnerabilities as described in [SECURITY.md](SECURITY.md).
 
 ## Waiting during managed hub recovery
 
-`Ask` normally waits 12 seconds. Only a matching recovery notice before any answer grants up to 45 additional seconds once. An explicit `RequestOptions.Timeout` or cancellation still limits the call. The client never repeats the command.
+`Ask` normally waits 12 seconds. Only a matching recovery notice before any answer grants up to 45 additional seconds once. An explicit `RequestOptions.Timeout` or cancellation still limits the call: on a `HubSession` it covers the whole call, the wait for the session's other calls and for the link included. Closing a link that failed can add up to the client's `ConnectTimeout`. The client never repeats the command.
 
 A session serializes calls. Use independent sessions for unrelated work. Its built-in client preserves the default wait after reconnecting. A custom session client receives the remaining time as an explicit deadline. If the client connection closes after a queue notice, check the outcome before trying again.

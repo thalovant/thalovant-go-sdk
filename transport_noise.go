@@ -105,12 +105,21 @@ func (n *noiseChannel) send(ctx context.Context, message HiveMessage) error {
 // failed after the caller left (errFinishing) as it does for one that failed
 // in front of it.
 func (n *noiseChannel) sendRetiring(ctx context.Context, message HiveMessage, retire func(error)) (err error) {
-	if err := n.mu.LockContext(ctx); err != nil {
+	question := questionSendOf(ctx)
+	question.queue()
+	waiting, stopWaiting := admission(ctx)
+	err = n.mu.LockContext(waiting)
+	stopWaiting()
+	if err != nil {
 		return fmt.Errorf("%w: %w: %w", ErrTimeout, errNothingSent, err)
 	}
 	if n.failed || n.session == nil {
 		n.mu.Unlock()
 		return notSent(fmt.Errorf("%w: refusing to send before the v3 Noise session is established", ErrConnection))
+	}
+	if err := question.begin(); err != nil {
+		n.mu.Unlock()
+		return err
 	}
 	return finishWithout(ctx, func() error {
 		write, cancel := context.WithTimeout(context.WithoutCancel(ctx), noiseSendTimeout)

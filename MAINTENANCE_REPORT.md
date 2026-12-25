@@ -1,3 +1,15 @@
+## 2026-12-25 - One question, one deadline
+
+Before: `HubSession.Ask` did not count the wait for the session's other calls or the first dial in `Timeout`; it closed a healthy link when a question had only waited too long; the 6 seconds a question may wait for a dropped link could be spent twice; and a question could be written after that window when another send held the connection. Now one deadline covers the call, one window covers the recovery, and a question still queued when its time ends is never written and leaves the link up.
+
+Changed: `question.go` (`questionSend`, `admission`, `unsentError`), `client.go` (`askWithBudget`, `emit`, `runOwned`, `Close`, `linkProof`), `session.go` (`Ask`, `callWith`, `ensureWithin`, `ensureForQuestion`), `transport_wss.go` (`writeGeneration`), `transport_noise.go` (`sendRetiring`). New tests `question_deadline_test.go` and `question_send_test.go`, one more in `reply_deadline_test.go`. Two notes that said too much were corrected: `FAQ.md` on `Summary(true)`, and the reach of the intercom error filter (`CHANGELOG.md`, `AUDIT.md`, `contracts/sdk-parity.json`). `contracts/sdk-parity.json` records Python reference `6b71813d4c50` (thalovant-python-sdk #135).
+
+Added after the first automated review and five older comments: the client goes on with the session's own deadline; `lockToSend` (`question.go`) covers the first lock of the HTTPS and MQTT transports too; the broker URL and secret-named metadata are redacted (`identity.go`, `control.go`, `redaction.go`); README example of a repeating announcement; limits on custom transports and on logged containers. Then the redaction and port cases of thalovant-python-sdk #135, compared with its function on 60,000 random strings: no difference.
+
+Verification, in-process fakes only: `question_deadline_test.go` on 0.17.16: all 8 tests fail. With the change both new files pass under `-race`, and so do the existing question and reply-deadline tests. `gofmt`, `go vet`, `check-sdk-parity.py --consumer thalovant-go-sdk`. The whole suite runs in CI. Not tried against a real hub or on a device.
+
+Transparency Report: AI model Claude Opus 5.6 (Claude Code). Actions: judged seventeen open review comments against `main`, wrote the changes, the tests and these notes. Oversight: delegated task; CI and automated review on the PR; no line-by-line human review before the pull request was opened.
+
 ## 2026-12-24 - A send that returns means the hub kept the connection
 
 Before: a fire-and-forget send returned `nil` once its frame was written. After a first-contact (XX) handshake that is before the hub has accepted this client's key, so a send on a link the hub then closed was reported sent and lost, and `Client.Healthcheck()` reported the link up. Now each send writes its frame once and waits for the first of: a frame from the hub, the link still open 750 ms after the handshake, or the close. A refusal is returned as `*ClientKeyRejectedError` or `ErrHubRefused`.

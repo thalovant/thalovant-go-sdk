@@ -13,9 +13,9 @@
 | Printing an `*APIError` | every `fmt` verb prints `Error()` (`%#v`: `GoString`); `json.Marshal` writes a 422's echoed `input`/`ctx` as `[omitted]` (0.17.7); `Problem` keeps the whole body |
 | Who is signed in | `ControlPlane.GetProfile(ctx)` -> `GET /v1/users/profile` (0.17.7) |
 | Parity audit | 2026-12-14: every capability acknowledged against `e1c20e173380`; report `SmartGic/audit/SDK_PARITY_2026-12-14.md` |
-| Ask outcomes | `ErrNoReply` (hub finished with nothing said; kind of `ErrTimeout`, `HubSession` keeps the link), plain `ErrTimeout` (hub never finished), `*UnansweredError`, `*PolicyDeniedError` |
+| Ask outcomes | `ErrNoReply` (hub finished with nothing said; kind of `ErrTimeout`, `HubSession` keeps the link), plain `ErrTimeout` (hub never finished, no speech and no failure event), `*UnansweredError`, `*PolicyDeniedError` |
 | Validation | `test -z "$(gofmt -l .)"`, `go vet ./...`, `go test -race -count=1 ./...` |
-| Parity contract | `contracts/sdk-parity.json`, checked by the Python SDK's `scripts/check-sdk-parity.py --consumer thalovant-go-sdk`; reference digests accepted (latest `1c4d9d53a07d…`, Python 0.14.2 / `4c1bf61`): `8687c8429e28…` (connector-connections candidate), `57c7e71f6456…` and `6dfb3bb31ac7…` (browser-login final candidate, Python 39e31d8) |
+| Parity contract | `contracts/sdk-parity.json`, checked by the Python SDK's `scripts/check-sdk-parity.py --consumer thalovant-go-sdk`; reference digests accepted (latest `6b71813d4c50…`, thalovant-python-sdk #135): `8687c8429e28…` (connector-connections candidate), `57c7e71f6456…` and `6dfb3bb31ac7…` (browser-login final candidate, Python 39e31d8) |
 | Conformance results | `contracts/conformance-results.json`, written by `THALOVANT_CONFORMANCE_OUT=contracts/conformance-results.json go test ./...` |
 
 ## Browser sign-in (`browser_login.go`, `loopback.go`)
@@ -73,11 +73,11 @@ Announce-only text spoken aloud on a hub's speakers. Not a certified safety syst
 
 - String enums (unknown values kept): `BridgeState`, `BridgeSessionScope`, `BridgePhase`, `BridgeStatusReason`, `BridgeStatusSource`, `BridgeHoldReason`, `ChatAppStatus`, `ChatAppHelper`.
 - `SecretValue`: `NewSecretValue`, `Reveal`, `IsZero`; prints `[REDACTED]` (fmt, JSON, text, slog).
-- Redaction (`redaction.go`): `BootstrapIdentityResult`, `Identity`, `MqttBrokerCredentials`, `ControlPlane`, `APIToken`, `DeviceAuthorization`, `NativeSignIn` and `ClientContextOptions` print `[REDACTED]` for secrets under every fmt verb and `log/slog`; `json.Marshal(result)` is `Summary(false)`; `json.Marshal(result.Identity)` keeps the values (identity file).
+- Redaction (`redaction.go`): `BootstrapIdentityResult`, `Identity`, `MqttBrokerCredentials`, `SelectedHubEndpoint` (its URL login), `ControlPlane`, `APIToken`, `DeviceAuthorization`, `NativeSignIn` and `ClientContextOptions` print `[REDACTED]` for secrets under every fmt verb and `log/slog`; `json.Marshal(result)` is `Summary(false)`; `json.Marshal(result.Identity)` keeps the values (identity file), and so does any of these types except the result inside a map, slice or struct logged with `slog.JSONHandler`: log `identity.Summary()` there.
 - Tests: `chat_apps_test.go` (16 tests).
 - `GetBridgeAvatar` reads at most 4 MiB; a body cut short is an `*APIError` ("incomplete response body") on every control-plane call.
 
-**Managed hub recovery.** `Ask` normally waits 12 seconds. Only a matching recovery notice before any answer grants up to 45 additional seconds once. An explicit `RequestOptions.Timeout` or cancellation still limits the call. The client never repeats the command.
+**Managed hub recovery.** `Ask` normally waits 12 seconds. Only a matching recovery notice before any answer grants up to 45 additional seconds once. An explicit `RequestOptions.Timeout` or cancellation still limits the call: on a `HubSession` it covers the whole call, the wait for the session's other calls and for the link included. Closing a link that failed can add up to the client's `ConnectTimeout`. The client never repeats the command.
 
 ## Sends and the hub's word on a link (`hub_link.go`, `transport_wss.go`; 0.17.16)
 

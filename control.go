@@ -1168,6 +1168,9 @@ func (r BootstrapIdentityResult) Summary(includeSecrets bool) map[string]any {
 	client := r.Client
 	if includeSecrets {
 		identity["default_master"] = r.Identity.DefaultMaster
+		if len(r.Identity.Metadata) > 0 {
+			identity["metadata"] = cloneMap(r.Identity.Metadata)
+		}
 		identity["access_key"] = r.Identity.AccessKey
 		identity["password"] = r.Identity.Password
 		if r.Identity.MQTT != nil {
@@ -1226,18 +1229,23 @@ func redactBootstrapSecrets(value map[string]any) map[string]any {
 	if value == nil {
 		return nil
 	}
-	redacted, _ := redactSensitiveTree(value).(map[string]any)
+	redacted, _ := redactSensitiveTree(value, isBootstrapSecretKey).(map[string]any)
 	return redacted
 }
 
-// redactSensitiveTree returns value with the values of any secret-named keys
-// (see bootstrapSecretKeys) replaced by secretPlaceholder, recursing through
+func isBootstrapSecretKey(key string) bool {
+	_, secret := bootstrapSecretKeys[strings.ToLower(key)]
+	return secret
+}
+
+// redactSensitiveTree returns value with the values of the keys secret names
+// replaced by secretPlaceholder, recursing through
 // nested maps and slices of ANY key/element type. It reflects rather than
 // switching on map[string]any/[]any alone so a caller-built result carrying a
 // typed container (map[string]string, []string, []map[string]string, ...)
 // cannot smuggle a nested secret past the gate. The source is never mutated:
 // each container is rebuilt as a fresh map[string]any / []any.
-func redactSensitiveTree(value any) any {
+func redactSensitiveTree(value any, secret func(key string) bool) any {
 	if value == nil {
 		return nil
 	}
@@ -1248,11 +1256,11 @@ func redactSensitiveTree(value any) any {
 		iter := rv.MapRange()
 		for iter.Next() {
 			key := fmt.Sprint(iter.Key().Interface())
-			if _, secret := bootstrapSecretKeys[strings.ToLower(key)]; secret {
+			if secret(key) {
 				cloned[key] = secretPlaceholder
 				continue
 			}
-			cloned[key] = redactSensitiveTree(iter.Value().Interface())
+			cloned[key] = redactSensitiveTree(iter.Value().Interface(), secret)
 		}
 		return cloned
 	case reflect.Slice, reflect.Array:
@@ -1265,7 +1273,7 @@ func redactSensitiveTree(value any) any {
 		}
 		cloned := make([]any, rv.Len())
 		for i := 0; i < rv.Len(); i++ {
-			cloned[i] = redactSensitiveTree(rv.Index(i).Interface())
+			cloned[i] = redactSensitiveTree(rv.Index(i).Interface(), secret)
 		}
 		return cloned
 	case reflect.String:
