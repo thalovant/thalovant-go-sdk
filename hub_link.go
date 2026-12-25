@@ -188,15 +188,14 @@ func (c *Client) confirmSent(ctx context.Context, link *hubLink, closes uint64, 
 	switch {
 	case held:
 		return nil
-	case errors.Is(err, ErrHubRefused):
-		// The hub's verdict stands, whoever is closing the client meanwhile.
+	case err != nil:
+		// How the link ended stands, whoever is closing the client meanwhile:
+		// the hub's refusal, or a drop the reader had already read.
 		return err
 	case c.closes.Load() != closes:
-		// The caller closed the client with no word from the hub: the frame
-		// was written, and the caller ended it.
+		// The link was closed on this side, by the caller, with no word from
+		// the hub: the frame was written, and the caller ended it.
 		return nil
-	case err != nil:
-		return err
 	}
 	return fmt.Errorf("%w: the connection was closed on this side before the hub was known to hold the session; the message may not have arrived", ErrConnection)
 }
@@ -234,11 +233,12 @@ func (c *Client) HealthcheckContext(ctx context.Context) (TransportHealth, error
 	if health := c.Transport.Healthcheck(); health.Connected && health.HandshakeComplete {
 		link.wait(ctx, hubSettleLimit)
 	}
-	// The health first, the verdict after: a link dialled in between is then
-	// judged by its own verdict, not by the one this check waited on.
+	// The health first, the link after, and the verdict of that link: a
+	// connection dialled under this check is judged by its own verdict, not
+	// by the one the check waited on.
 	health := c.Transport.Healthcheck()
 	current := watcher.currentLink()
-	if refusal := link.refusal(); refusal != nil && current == link {
+	if refusal := current.refusal(); refusal != nil {
 		health.Connected, health.HandshakeComplete, health.TransportAlive = false, false, false
 		health.LastError = refusal.Error()
 		return health, refusal
@@ -263,6 +263,11 @@ func (c *Client) HealthcheckContext(ctx context.Context) (TransportHealth, error
 // the window has ended calls the link quiet. Bytes that were there are handed
 // up first, and a close among them ends the link before quiet is ever called.
 //
+// Silence is not required. A hub that pings would never leave the socket
+// silent for long. A read made after the window that emptied the socket has
+// handed up all that arrived in time; when the reader comes back for more, it
+// has been through those bytes and the link is still open.
+//
 // The deadlines are set on the connection under gorilla's, which never sees
 // them: a read that timed out there would break the WebSocket.
 type settleConn struct {
@@ -272,9 +277,10 @@ type settleConn struct {
 	until time.Time
 	quiet func()
 
-	// timed is whether a read deadline of ours is set. Only the reading
-	// goroutine touches it.
-	timed bool
+	// timed is whether a read deadline of ours is set; emptied is whether a
+	// read begun after the window took all the socket had. Only the reading
+	// goroutine touches them.
+	timed, emptied bool
 }
 
 // watch asks the reader to call quiet once it finds the socket silent after
@@ -298,7 +304,15 @@ func (c *settleConn) Read(p []byte) (int, error) {
 		c.mu.Lock()
 		until, quiet := c.until, c.quiet
 		c.mu.Unlock()
+		if quiet != nil && c.emptied {
+			// The reader is back after bytes that were no close: all that was
+			// in the socket when the window ended has had its turn.
+			c.forget()
+			quiet()
+			quiet = nil
+		}
 		if quiet == nil {
+			c.emptied = false
 			if c.timed {
 				c.timed = false
 				_ = c.Conn.SetReadDeadline(time.Time{})
@@ -325,6 +339,8 @@ func (c *settleConn) Read(p []byte) (int, error) {
 		n, err := c.Conn.Read(p)
 		var timeout net.Error
 		if n > 0 || !errors.As(err, &timeout) || !timeout.Timeout() {
+			// A read that filled p may have left bytes behind.
+			c.emptied = lookingAgain && err == nil && n > 0 && n < len(p)
 			return n, err
 		}
 		if !lookingAgain {

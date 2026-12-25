@@ -44,6 +44,9 @@ type hubPlan struct {
 	// it send a WebSocket ping then, before it waits and closes.
 	onNudge bool
 	pings   bool
+	// chatter makes it send a WebSocket ping this often from the end of the
+	// handshake on, and nothing else.
+	chatter time.Duration
 }
 
 // settleHub is a loopback hub over WSS with real Noise. It always completes
@@ -168,6 +171,15 @@ func (h *settleHub) serve(w http.ResponseWriter, r *http.Request, responder *tra
 				h.peer = append([]byte(nil), responder.peer...)
 				h.patterns = append(h.patterns, responder.patterns...)
 				h.mu.Unlock()
+				if plan.chatter > 0 {
+					h.sockets.Add(1)
+					go func() {
+						defer h.sockets.Done()
+						for conn.WriteControl(websocket.PingMessage, nil, time.Now().Add(time.Second)) == nil {
+							time.Sleep(plan.chatter)
+						}
+					}()
+				}
 				if plan.speaksFirst {
 					ready, _ := json.Marshal(HiveMessage{MsgType: "bus", Payload: map[string]any{"type": "hub.ready", "data": map[string]any{}, "context": map[string]any{}}, Metadata: map[string]any{}, Route: []any{}})
 					if say(ready) != nil {
@@ -462,6 +474,27 @@ func TestTheFirstSendOnASilentLinkReturnsWhenTheWindowEnds(t *testing.T) {
 		t.Fatalf("a send on a proven link waited %s", took)
 	}
 	waitFor(t, func() bool { before, _ := hub.received(); return before == 2 })
+}
+
+func TestAHubThatPingsNeitherProvesTheLinkNorKeepsTheSendWaiting(t *testing.T) {
+	// A ping is not the hub's word: nothing in it is written with the
+	// session's keys, so the send still waits for the window to end. And a
+	// socket that is never silent must not keep it waiting past that.
+	hub := newSettleHub(t, hubPlan{chatter: 5 * time.Millisecond})
+	client := hub.connected(t, t.TempDir())
+	connected := time.Now()
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+
+	err := client.Emit(ctx, "skill.note", Data{"note": "le thé est prêt"}, nil)
+
+	waited := time.Since(connected)
+	if err != nil {
+		t.Fatalf("the hub kept the link, and the send failed after %s: %v", waited, err)
+	}
+	if waited < DefaultHubSettle-150*time.Millisecond || waited > DefaultHubSettle+2*time.Second {
+		t.Fatalf("the send returned %s after the connect; the window is %s", waited, DefaultHubSettle)
+	}
 }
 
 func TestASendOnALinkAlreadyProvenDoesNotWait(t *testing.T) {

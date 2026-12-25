@@ -16,17 +16,17 @@ What was wrong. In an XX handshake this client's key travels in the last handsha
 
 What changed:
 
-- **Fire-and-forget sends** (`Client.Emit`, `Reply`, `SendUtterance`, `SendAction`, `SendCode`, the same on `Conversation`, `Propagate`, `Escalate`, `Broadcast`, and `HubSession.Emit` and `Reply`) write the frame once, then wait for the first of: a frame from the hub, the link still open 750 ms after the handshake (`DefaultHubSettle`), or the close. A link opened with KK, or one the hub has spoken on, has nothing to wait for.
+- **Fire-and-forget sends** (`Client.Emit`, `Reply`, `SendUtterance`, `SendAction`, `SendCode`, `Propagate`, `Escalate`, `Broadcast`; `Conversation.SendUtterance`, `SendAction`, `SendCode`; `HubSession.Emit` and `Reply`) write the frame once, then wait for the first of: a frame from the hub, the link still open 750 ms after the handshake (`DefaultHubSettle`), or the close. A link opened with KK, or one the hub has spoken on, has nothing to wait for.
 - **What they return when the link closes.** A close with code 1000, 1008 or no status before the hub has sent anything is the hub's refusal: a `*ClientKeyRejectedError` after an XX handshake (`errors.Is(err, ErrClientKeyRejected)`, with the key folder in use), `ErrHubRefused` otherwise. Any other close (1006, 1011, a reset) is `ErrConnection`. The same errors are returned when the close arrived first and nothing could be written; before, that was a plain "refusing to send before the v3 Noise session is established".
 - **The frame is never written twice.** A link that closes during the wait is not written to again: the hub may have taken the frame.
 - **A wait cut short is not success.** When the caller's context ends before the hub's word, the send returns `ErrTimeout` and says the message was written. The link is left up.
-- **Closing the client during the wait** ends the send with `nil` when nothing was heard from the hub. A refusal already read is still returned. A link taken down by anything other than the caller's own `Close` is `ErrConnection`.
+- **Closing the client during the wait** ends the send with `nil` when nothing was heard from the hub. A refusal or a drop already read is still returned. A link taken down by anything other than the caller's own `Close` is `ErrConnection`.
 - **`Client.Healthcheck()`** waits for the same signals on a link that has just opened (at most until the end of the window) and never reports a refused link as up: it reads not connected, with the refusal as `LastError`. On an accepted link its result is unchanged.
 - **New: `Client.HealthcheckContext(ctx)`** returns the health and, when the hub refused the link, the refusal as an error. A program that polls should stop on it. A link that is up while the hub's word could not be had (the context ended first) reads `HandshakeComplete: false` with "not confirmed" in `LastError`.
 
-How it decides "still open": the goroutine that reads the socket ends the window itself, with a read deadline, and looks at the socket once more before it calls the link quiet. A timer on another goroutine would accept a refused link whenever the reader had not run yet. The verdict is kept per connection, so a send reads the verdict of the connection its frame went out on, also after a close or a reconnect.
+How it decides "still open": the goroutine that reads the socket ends the window itself, with a read deadline, and looks at the socket once more before it calls the link quiet. A hub that pings does not keep it waiting: once the reader has been through what the socket held when the window ended, the link counts as open. A timer on another goroutine would accept a refused link whenever the reader had not run yet. The verdict is kept per connection, so a send reads the verdict of the connection its frame went out on, also after a close or a reconnect.
 
-Tests: `sent_means_accepted_test.go` (every send and the health check against a hub that reads the client's frames and then closes; 36 of its 44 cases fail on 0.17.15) and `hub_link_test.go`.
+Tests: `sent_means_accepted_test.go` (every send and the health check against a hub that reads the client's frames and then closes; at least 37 of its 45 cases fail on 0.17.15) and `hub_link_test.go`.
 
 ## 0.17.15 — Unreleased
 

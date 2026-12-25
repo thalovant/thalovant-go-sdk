@@ -327,7 +327,7 @@
         "events.go": "c310b681deb54194c81c96f4ec2d7a204e50bb7323ca9139016dea15a6b82b0b",
         "fallbacks.go": "3b75b839b59d3457188072730aa429f6c8f4c7332e5b3cfc1633af10113f89b2",
         "hive.go": "f796a0349cf1d840d85e25af5a1509f0061475bb0c625f292856ffb084910168",
-        "hub_link.go": "aa059f3903425267ca2c95e878ee3b5092873d043cf561f3dba3c55dd94221ad",
+        "hub_link.go": "0e59691d0868d6d33f1fdace606390c4815ecbbc737bca7d9c4ebf6d6195362a",
         "intents.go": "f7afda5980714fa500893803da113d27ce7957048f783c9b79e5a9769ad1f21e",
         "session.go": "b6ff010c2ddc8392aeafac29ee506f7f55019397aa5f6dffedc98fe484d6dea3",
         "transport.go": "ea9a2fa0c310b25db292dec9c830c4bd4b2b079169cd5bde41e87ae0afd67d1b",
@@ -337,12 +337,12 @@
       "reason": "Applicable public behavior is implemented and exercised by the named regression suites and shared fixtures. HiveMind #251/#252 only changes the Python upstream client dispatcher; this consumer uses native single-dispatch transports (MCP delegates to the Node SDK), or caller-owned frame parsing in embedded C. No Python HiveMind bus dependency or slave-protocol reinjection exists here. Python now requires fixed upstream 1.1.9a1 and removes its identity-based suppression; equal independent native frames remain distinct. Reply claim metadata follows the Python string-ID contract, with first-seen ordering, case-sensitive fallback stages and legacy unstamped success. Invalid non-string stamps are ignored. A skill may positively assert a fallback-tier claim via thalovant_claimed meta on its own speak event only (EventSpeak/EventOvosUtteranceSpeak), never on another correlated event this reply collected. Embedded C exposes bounded extraction and claim classification while its caller retains ordered IDs. Inventory queries: Intents lists in the hub's own language when the asked one has no sentences (one language-less ovos.intent.list, NearestHubLanguage), and fallback skills come from ovos.skills.list with no priority invented. Ask grants a single 45 s grace on matching marked queue progress for a default request. Explicit limits are preserved. Python scoped conversations now retain the same omitted ask budget as direct calls. No wire or consumer behavior change. A send that waits for no answer (Emit, Reply, SendUtterance, SendAction, SendCode, Propagate, Escalate, Broadcast, and HubSession.Emit and Reply) returns nil only once its frame is written and the hub is known to hold the session: Client.publish and confirmSent in hub_link.go. WSSTransport keeps one hubLink per connection; it is held after KK, on the first frame that decrypts, or when the reading goroutine finds the socket still open and silent 750 ms after the handshake (settleConn), and ended by the close with the link-keeping verdict (ClientKeyRejectedError after XX, ErrHubRefused otherwise, ErrConnection for a close that is no refusal). The frame is never written twice; the caller's own Close ends the wait quietly unless a refusal was already read; a wait that runs out is ErrTimeout, never acceptance. Client.Healthcheck and HealthcheckContext wait for the same signals and never report a refused link as up. HTTPS polling is answered per request and MQTT has no close to read, so neither waits. Go has no command line tool or doctor.",
       "status": "required",
       "tests": {
-        "hub_link_test.go": "6eb55d03560614e8d2dd8ba968e2d8e7077446edab3178f96a49745255b9dbfb",
+        "hub_link_test.go": "a165c4b0b09b18f59bc0389eefb28ceeec34c2f2b44afa023c5a0a841f8c1151",
         "intents_test.go": "2988aa3b12130c9a1822c7bedcf246a830b975931fdfb296d31260734c8db78e",
         "reply_claims_test.go": "ff4bfed558196f33fc50235a3647c2f8da190e8fb760d12ec5ab8ea60eed4162",
         "reply_deadline_test.go": "42cc68165a39a5b83c7a95b37672dad9b783f74657568c422cace6e98598d445",
         "runtime_parity_test.go": "00bf7678f97941bf7bba9c2e9782f6bf12649b0f6d1774efbcdea3dca28d1b98",
-        "sent_means_accepted_test.go": "64117c182a1204804db8ecedbf11dd665022f9f3e4cdfed65bf5e8235a1818f2",
+        "sent_means_accepted_test.go": "f2cd24035d2d77a2325a796378205d933abf7bba78fa6798456a56bfb6ca6747",
         "testdata/reply-claim-vectors.json": "303bc10666baafbc85e67d7a9dcd6e0fbb16a99e539aed6d829fb0f4744c96b8",
         "transport_noise_test.go": "51d780e4871b79380741b2747e385c206bab0794328d424638b7cd540866c22e"
       },

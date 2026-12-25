@@ -83,14 +83,15 @@ Announce-only text spoken aloud on a hub's speakers. Not a certified safety syst
 
 | | |
 | :--- | :--- |
-| Fire-and-forget sends | `Client.Emit`, `Reply`, `SendUtterance`, `SendAction`, `SendCode`; the same on `Conversation`; `Propagate`, `Escalate`, `Broadcast`; `HubSession.Emit`, `HubSession.Reply` |
+| Fire-and-forget sends | `Client.Emit`, `Reply`, `SendUtterance`, `SendAction`, `SendCode`, `Propagate`, `Escalate`, `Broadcast`; `Conversation.SendUtterance`, `SendAction`, `SendCode`; `HubSession.Emit`, `HubSession.Reply` |
 | `nil` means | the frame was written once and the hub is known to hold the session |
 | The hub holds the session when | the handshake was KK; or the hub sent a frame that decrypted; or the link is still open `DefaultHubSettle` (750 ms) after the handshake |
 | First send on a silent XX link | returns about 775 ms after the handshake (750 ms + `settleConfirm` 25 ms) |
+| WebSocket pings from the hub | are not the hub's word, and do not delay the end of the window |
 | Close 1000, 1008 or no status before any hub frame | after XX: `*ClientKeyRejectedError` (`ErrClientKeyRejected`, `ErrHubRefused`, `ErrConnection`); otherwise `ErrHubRefused` |
 | Any other close before the hub's word | `ErrConnection` |
 | Caller's context ends during the wait | `ErrTimeout`; the link stays up; nothing is written again |
-| Caller's own `Close` during the wait | `nil` when nothing was heard from the hub; a refusal already read is returned |
+| Caller's own `Close` during the wait | `nil` when nothing was heard from the hub; a refusal or a drop already read is returned |
 | Longest wait | the caller's context, and 5 s (`hubSettleLimit`) |
 | `Client.Healthcheck()` | waits for the same signals; a refused link reads not connected, refusal in `LastError` |
 | `Client.HealthcheckContext(ctx)` | the same, with the refusal as the error; unconfirmed link: `HandshakeComplete: false`, "not confirmed" |

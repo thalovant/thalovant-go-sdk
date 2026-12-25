@@ -2,7 +2,7 @@
 
 Found in the Python SDK (thalovant-python-sdk #134) and present here. After an XX handshake the client's key travels in the last handshake message; the hub accepts it by saying nothing and refuses it by closing. `Client.Emit()` (`client.go`) went to `WSSTransport.sendHiveMessage()` (`transport_wss.go`) and returned `nil` once the frame was written, so a send made before the hub's close arrived was reported sent and lost. `Client.Healthcheck()` returned the transport's flags, which said connected. The refusal was only read by `Connect`.
 
-Evidence: `sent_means_accepted_test.go` run against 0.17.15 (commit `20bdb64`): 36 cases fail, 26 of them with "reported as sent on a link the hub refused" (13 public sends, each with close 1008 and with no status). All pass with the fix.
+Evidence: `sent_means_accepted_test.go` run against 0.17.15 (commit `20bdb64`): 37 to 39 of 45 cases fail (two depend on timing there), 26 of them with "reported as sent on a link the hub refused" (13 public sends, each with close 1008 and with no status). All pass with the fix.
 
 Fixed in `hub_link.go` (`hubLink`, `settleConn`, `Client.publish`, `Client.confirmSent`, `Client.HealthcheckContext`), `transport_wss.go` (`openSettleWindowLocked`, `recordReadFailure`, `endedLocked`, `writeGeneration`), `client.go` (`Emit`, `Healthcheck`) and `hive.go` (`sendHive`).
 

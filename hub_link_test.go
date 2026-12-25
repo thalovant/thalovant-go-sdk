@@ -263,6 +263,28 @@ func TestARefusalAlreadyReadOutlivesTheCallersClose(t *testing.T) {
 	assertKeyRejected(t, client.confirmSent(context.Background(), link, closes, nil), stateDir)
 }
 
+func TestADropAlreadyReadOutlivesTheCallersClose(t *testing.T) {
+	// The link dropped before the hub's word, and the reader read it. A Close
+	// that begins after that did not end the link: it does not make the send
+	// "sent".
+	hub := newSettleHub(t, hubPlan{closes: true, after: 2, code: websocket.CloseInternalServerErr})
+	client := hub.connected(t, t.TempDir())
+	link, closes, err := writeOn(t, client)
+	if err != nil {
+		t.Fatalf("write: %v", err)
+	}
+	<-link.settled
+	if err := client.Close(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+
+	err = client.confirmSent(context.Background(), link, closes, nil)
+
+	if !errors.Is(err, ErrConnection) || errors.Is(err, ErrHubRefused) {
+		t.Fatalf("want the drop the reader read, got %T: %v", err, err)
+	}
+}
+
 func TestEachRefusedLinkKeepsItsOwnVerdict(t *testing.T) {
 	hub := newSettleHub(t, hubPlan{closes: true, after: 2, code: websocket.ClosePolicyViolation})
 	stateDir := t.TempDir()
@@ -375,6 +397,62 @@ func TestHealthcheckContextDoesNotCallAnUnconfirmedLinkHealthy(t *testing.T) {
 	}
 }
 
+// redialledTransport is a transport whose connection is replaced under a
+// health check: each call gets the next health and the next link, and the
+// last of each stays.
+type redialledTransport struct {
+	*dispatchTransport
+
+	mu     sync.Mutex
+	health []TransportHealth
+	links  []*hubLink
+}
+
+func (t *redialledTransport) Healthcheck() TransportHealth {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	health := t.health[0]
+	if len(t.health) > 1 {
+		t.health = t.health[1:]
+	}
+	return health
+}
+
+func (t *redialledTransport) currentLink() *hubLink {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	link := t.links[0]
+	if len(t.links) > 1 {
+		t.links = t.links[1:]
+	}
+	return link
+}
+
+func TestHealthcheckContextJudgesTheLinkThatIsCurrent(t *testing.T) {
+	// The check starts on a link that is up. A redial replaces it under the
+	// check, and the hub refuses the new one: the health is the new link's,
+	// and so is the error.
+	replaced := newHubLink()
+	replaced.end(nil)
+	refusal := clientKeyRejected("", Identity{})
+	refused := newHubLink()
+	refused.end(refusal)
+	transport := &redialledTransport{
+		dispatchTransport: &dispatchTransport{WSSTransport: NewWSSTransport(Identity{})},
+		health:            []TransportHealth{{Connected: true, HandshakeComplete: true, TransportAlive: true}, {}},
+		links:             []*hubLink{replaced, refused},
+	}
+
+	health, err := (&Client{Transport: transport}).HealthcheckContext(context.Background())
+
+	if err != error(refusal) {
+		t.Fatalf("want the refusal of the link that is current, got %T: %v", err, err)
+	}
+	if healthy(health) || health.LastError != refusal.Error() {
+		t.Fatalf("the health must read down, with the refusal as the reason: %+v", health)
+	}
+}
+
 func TestHealthcheckContextLeavesOtherTransportsAsTheyAre(t *testing.T) {
 	// A transport of the caller's built around the WebSocket one, with its
 	// own health: there is no link of ours to judge it by.
@@ -447,6 +525,44 @@ func TestTheReaderCallsALinkQuietOnlyAfterLookingAgain(t *testing.T) {
 		}
 		if called.Load() {
 			t.Fatal("called the link quiet with bytes waiting in the socket")
+		}
+	})
+	t.Run("a socket that is never silent", func(t *testing.T) {
+		// Something arrives every few milliseconds, as from a hub that pings,
+		// and none of it is a close. The reader does not wait for a silence
+		// that will not come: once it has been through what the socket held
+		// when the window ended, the link is still open.
+		near, far := net.Pipe()
+		defer near.Close()
+		defer far.Close()
+		conn := &settleConn{Conn: near}
+		quiet := make(chan time.Time, 1)
+		until := time.Now().Add(80 * time.Millisecond)
+		conn.watch(until, func() { quiet <- time.Now() })
+		go func() {
+			for {
+				if _, err := far.Write([]byte("ping")); err != nil {
+					return
+				}
+				time.Sleep(settleConfirm / 5)
+			}
+		}()
+		go func() {
+			buffer := make([]byte, 16)
+			for {
+				if _, err := conn.Read(buffer); err != nil {
+					return
+				}
+			}
+		}()
+
+		select {
+		case at := <-quiet:
+			if at.Before(until) {
+				t.Fatalf("called quiet %s before the window ended", until.Sub(at))
+			}
+		case <-time.After(2 * time.Second):
+			t.Fatal("never called quiet on a socket that stayed open and busy")
 		}
 	})
 	t.Run("a link settled another way reads without deadlines", func(t *testing.T) {
