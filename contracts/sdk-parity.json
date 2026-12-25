@@ -11,7 +11,7 @@
         "api_error_privacy_test.go": "e0968cb4c16b7078abaeb44f95948ebf37488cd929c989205895a06893aee2be",
         "api_error_vectors_test.go": "cd5f1add103592ce334846625ab5805eb9aae1be1e285a7001478b8e5a258cc0",
         "conformance_record_test.go": "a12d62d75c6a8f6ff7f606d9941bc7e81fe1658d95b6547b9934f4437b970db5",
-        "parity_0_14_2_test.go": "0b19ed8071fb7f3f48c240c45caed9b48981405ba8a86e5bf5e356e5702ac4b5",
+        "parity_0_14_2_test.go": "5a71bbe927ceb693ce1a27b872fb2544b74a725389b3adee1a8a35f485b04e60",
         "testdata/api-error-vectors.json": "629d6bddd62ead8c6b50587c93336821643cb26bdd07f7cbf6614d8ed10c0c6d"
       },
       "vectors": {
@@ -139,7 +139,7 @@
         "hub_skills_test.go": "8d051f583ce17605b595ccb58648aee02cbff3d5156105c0c7232f4deadfd6bc",
         "hubs_test.go": "bb80646387925ed283dd99ad69c67d06059dcc8cac5856c941baad557cb3e26c",
         "native_auth_test.go": "e9c73e06668eb916f6d7287d88a9fdd3de7cd32abb98802418de6e47dfa43083",
-        "parity_0_14_2_test.go": "0b19ed8071fb7f3f48c240c45caed9b48981405ba8a86e5bf5e356e5702ac4b5"
+        "parity_0_14_2_test.go": "5a71bbe927ceb693ce1a27b872fb2544b74a725389b3adee1a8a35f485b04e60"
       }
     },
     "conversation": {
@@ -209,17 +209,17 @@
     },
     "identity": {
       "implementation": {
-        "identity.go": "275a220f28a179af85e98482a5101a5b3e10de58a6a1fc875315972db865cd16",
+        "identity.go": "cff4a2b9816d96eddbf20561d30021961ed5cc32944e6e0982ac122fcf007cca",
         "noise_folder.go": "12f9151ebbb5b8d87e618c60355a6f0880668213482c6af843606bbe02d3aa2f",
         "noise_store.go": "7e241a9e43cfb13587dcecde0b04258ddc765e88b48c886be2a9979219f5159a",
         "protocols.go": "0ffdb5b885ec78f863f3fd414b48693c4e75c65f4045ef9819bfecb3b7eb9f2a",
-        "redaction.go": "45d45dd2c5883f72df7ebf23150cc5118235c158224fc4cd136d307a51d1daab"
+        "redaction.go": "d7b4a187ea1e9d5b80ddfc0e815b8c4ea20308324bc670adf8b27dc1feff06c2"
       },
       "reason": "Applicable public behavior is implemented and exercised by the named regression suites and shared fixtures. 0.9.1: IdentityFromFile and IdentityFromConfig keep the file's path (Identity.SourcePath, never serialized), and a transport with no NoiseStateDir keeps its key and hub pins in that file's directory (noise_folder.go), so every program reading one identity presents one key; the usual ~/.config/thalovant file keeps the old default, and nothing moves. The first time another directory is used, the key and pins in the old default are copied there -- never moved -- only when that key has met the hub being dialled. 0.9.5 reference: EndpointFor(ProtocolWSS) falls back to a wss:// or ws:// DefaultMaster (any case) when the identity names no WSS endpoint, as a setup-link identity did; an explicit endpoint wins, an http(s) master gives none, the master is never MQTT, and a hub with protocols.wss disabled keeps HTTPS (sdk_test.go). Python 0.14.2: Summary(false) and BootstrapIdentityResult.Summary(false) strip user:password@ from every URL string, in default_master, selected_endpoint, data_plane_endpoints and at any depth in the hub and client maps, including a value that does not parse and a scheme-less //user:pw@host; only the userinfo is cut (redactURLUserinfo in redaction.go), so the host is kept as written (IPv6 brackets, a port that is no number, an empty host, the query and the fragment, no trailing-slash churn). Summary(true) keeps every URL as written (parity_0_14_2_test.go).",
       "status": "required",
       "tests": {
         "noise_folder_test.go": "73d4251d3d5ecad342cfb414991e584ad9a267f61eb48397a047f667e498b23e",
-        "parity_0_14_2_test.go": "0b19ed8071fb7f3f48c240c45caed9b48981405ba8a86e5bf5e356e5702ac4b5",
+        "parity_0_14_2_test.go": "5a71bbe927ceb693ce1a27b872fb2544b74a725389b3adee1a8a35f485b04e60",
         "python_parity_test.go": "b60d012b384a2ac3d7cd99947331bba581e3ee2e037ea03b9c0f94a585278d2b",
         "sdk_test.go": "fd421e0cc28f02b23dd9b60a3c45124f09a2836e5f5bee6bd6947eed85f5fccd"
       }
@@ -233,7 +233,7 @@
       "status": "required",
       "tests": {
         "intercom_test.go": "7e9448b2b386b2a4695ec3acc503985bf9df9f22de536ade57816ef2f71ea884",
-        "parity_0_14_2_test.go": "0b19ed8071fb7f3f48c240c45caed9b48981405ba8a86e5bf5e356e5702ac4b5"
+        "parity_0_14_2_test.go": "5a71bbe927ceb693ce1a27b872fb2544b74a725389b3adee1a8a35f485b04e60"
       }
     },
     "inventory": {
@@ -404,7 +404,8 @@
     "1d789d9a59eaa6ab00e820e34ffaf8099d5f4376db46d113998e88fb7dba8f03",
     "3518b4993cd90d5e37c54bced7ac4e817c0da2f816111dbabd1633d050d24a4f",
     "3d1da709c8ed4b3bf79e808df8031e3def8ce26675e05f30e0f8c63571fbdd24",
-    "afabee10879a75fdb9076de0201c261d65301f41fc5b6206e5b09b5df0efe72b"
+    "afabee10879a75fdb9076de0201c261d65301f41fc5b6206e5b09b5df0efe72b",
+    "6b71813d4c50838a85d5b83c4920dad19d0f2e4155e74d413f229db9b833ad4e"
   ],
   "schema_version": 1
 }

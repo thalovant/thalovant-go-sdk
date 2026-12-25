@@ -7,6 +7,7 @@ Evidence: `question_deadline_test.go` on 0.17.16 (commit `5db0907`): all 8 tests
 - The end of the window was looked at before the wait for `connectionGate` and the transports' send locks, not after. `questionSend` (`question.go`) is asked just before the first byte (`Client.emit`, `WSSTransport.writeGeneration`, `noiseChannel.sendRetiring`), and withdraws a question that is still queued.
 - `linkProven` was one flag. `linkProof` numbers the connections, so an older wait cannot erase a newer one, and `Client.Close()` clears it again once a running `Connect` is done.
 - `MqttBrokerCredentials.String()` and `Map(false)` (`identity.go`) printed the broker URL as written, `user:password@` included, and `Identity.Summary()` copied the metadata as it was. Both now follow the Python SDK. Test: `TestIdentitySummaryIsSafeInALoggedContainer`.
+- `redactURLUserinfo` (`redaction.go`) cut a line break directly after the `@` along with the credentials, cut the path of `mqtt:/alice@example.com` as if it were a login, missed a URL behind a control character, and showed a password that holds a backslash. `IdentityFromMap` (`identity.go`) let a blank `default_port` hide a filled `port`. Both now follow thalovant-python-sdk #135 (`docs/question-deadlines-porting.md`), and `SelectedHubEndpoint` prints without `user:password@`. Tests: `redactionCases` and `TestABlankPortHidesNoOther` in `parity_0_14_2_test.go`.
 
 Still open:
 
@@ -14,7 +15,8 @@ Still open:
 - **Closing a failed link is not inside the timeout.** After a question that did reach the wire fails, the session closes the client before `Ask` returns. That is immediate, except while a frame is stuck in the socket: then it takes up to the client's `ConnectTimeout`.
 - **A `connect` function that ignores its context** holds `Ask` until it returns. The link it makes is kept for the next call.
 - **A transport of your own** cannot say that a question is still queued inside it, so once it has the question the SDK assumes the hub may have it.
-- **Two redaction and identity details are the same in the Python SDK** and are to change there first: characters such as a newline directly after the `@` of a URL are cut with the credentials when the scheme contains a tab (`redactURLUserinfo`), and an identity with a blank `default_port` or `defaultPort` beside a filled `port` gets 5679 (`IdentityFromMap`).
+- **A `connect` function that returns a client which is not connected yet.** The client makes the link itself, and when that fails the question ends at once. A Python session asks again inside the 6 seconds.
+- **A printed `BootstrapIdentityResult` still shows the client answer**, its secrets replaced. The Python SDK leaves the client out of its printed form.
 
 ## 2026-12-24 - Fixed: a send, and the health check, reported success on a link the hub refused
 

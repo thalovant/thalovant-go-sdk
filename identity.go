@@ -244,7 +244,7 @@ func IdentityFromEnv(prefix string) (Identity, error) {
 }
 
 func IdentityFromMap(values map[string]any) (Identity, error) {
-	port, err := intValue(value(values, "default_port", "defaultPort", "port", "hub_http_port"))
+	port, err := intValue(firstFilled(values, "default_port", "defaultPort", "port", "hub_http_port"))
 	if err != nil {
 		return Identity{}, err
 	}
@@ -373,6 +373,17 @@ func (i Identity) Summary() map[string]any {
 func value(values map[string]any, keys ...string) any {
 	for _, key := range keys {
 		if raw, ok := values[key]; ok {
+			return raw
+		}
+	}
+	return nil
+}
+
+// firstFilled is the first of keys whose value is not null, empty or blank: a
+// blank one hides no other.
+func firstFilled(values map[string]any, keys ...string) any {
+	for _, key := range keys {
+		if raw := values[key]; optional(raw) != "" {
 			return raw
 		}
 	}

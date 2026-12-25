@@ -310,11 +310,30 @@ var redactionCases = [][2]string{
 	// path's own newline and the scheme's tab stay as written.
 	{"ht\ttps://zoe.berube:synthetic-pass@hub.example.invalid/a\nb", "ht\ttps://hub.example.invalid/a\nb"},
 	{"https://zoe.berube:\tsynthetic-pass@hub.example.invalid/a\nb", "https://hub.example.invalid/a\nb"},
-	// A backslash ends the authority of a special scheme only.
-	{`https://zoe.berube:synthetic-pass@hub.example.invalid\path@x`, `https://hub.example.invalid\path@x`},
+	// After "//" a backslash does not end the authority: a password can hold one.
+	{`https://zoe.berube:synthetic\pass@hub.example.invalid/x`, "https://hub.example.invalid/x"},
 	{`mqtt://zoe.berube:synthetic-pass\@hub.example.invalid/x`, "mqtt://hub.example.invalid/x"},
 	{`mqtts://zoe.berube:synthetic-pass\@hub.example.invalid`, "mqtts://hub.example.invalid"},
 	{"", ""},
+	// The table of the Python SDK's docs/question-deadlines-porting.md.
+	{"\x00https://user:pw@host", "\x00https://host"},
+	{"\x00\fhttps:user:pw@host", "\x00\fhttps:host"},
+	{"\x00//user:pw@host/x", "\x00//host/x"},
+	{"ht\ttps://user:pw@\nhost/a", "ht\ttps://\nhost/a"},
+	{"ht\ttps:/user:p\nw@\r\nhost/a\nb", "ht\ttps:/\r\nhost/a\nb"},
+	{"https://\tuser:pw@host", "https://\thost"},
+	{"HTTPS://user:pw@Host/x?#", "HTTPS://Host/x?#"},
+	{"https:user:pw@host", "https:host"},
+	{"ws:/user:pw@host", "ws:/host"},
+	{"https:///user:pw@host", "https:///host"},
+	{"https:\\\\user:pw@host/a@b", "https:\\\\host/a@b"},
+	{"https://user:pw@[::1/hive", "https://[::1/hive"},
+	{"mqtts://user:pw@host:8883/a@b", "mqtts://host:8883/a@b"},
+	{"mqtt:\\\\user:pw@host", "mqtt:\\\\host"},
+	{"mqtt:/alice@example.com", "mqtt:/alice@example.com"},
+	{"mqtt:///topic@name", "mqtt:///topic@name"},
+	{"mqtt:alice@example.com", "mqtt:alice@example.com"},
+	{"https://host/a@b", "https://host/a@b"},
 }
 
 func TestRedactURLUserinfoCutsOnlyUserAndPasswordAndKeepsTheHostAsWritten(t *testing.T) {
@@ -465,6 +484,34 @@ func TestDefaultPortIs5679AndEverySpellingIsRead(t *testing.T) {
 		got, err := IdentityFromMap(values)
 		if err != nil || got.DefaultPort != 5681 {
 			t.Fatalf("%s: %d, %v", name, got.DefaultPort, err)
+		}
+	}
+}
+
+// The port cases of the Python SDK's docs/question-deadlines-porting.md.
+func TestABlankPortHidesNoOther(t *testing.T) {
+	for _, tc := range []struct {
+		fields map[string]any
+		want   int // 0: the identity is refused
+	}{
+		{map[string]any{"defaultPort": "", "port": 5681}, 5681},
+		{map[string]any{"default_port": "", "defaultPort": 5681}, 5681},
+		{map[string]any{"defaultPort": nil, "port": 5681}, 5681},
+		{map[string]any{"defaultPort": "  ", "port": 5681}, 5681},
+		{map[string]any{"defaultPort": "  "}, 5679},
+		{map[string]any{"defaultPort": "nope", "port": 5681}, 0},
+	} {
+		values := map[string]any{"key": "key", "password": "password", "site": "site", "host": "http://hub.local"}
+		for name, value := range tc.fields {
+			values[name] = value
+		}
+		got, err := IdentityFromMap(values)
+		if tc.want == 0 {
+			if !errors.Is(err, ErrIdentity) {
+				t.Errorf("%v: %d, %v; want ErrIdentity", tc.fields, got.DefaultPort, err)
+			}
+		} else if err != nil || got.DefaultPort != tc.want {
+			t.Errorf("%v: %d, %v; want %d", tc.fields, got.DefaultPort, err, tc.want)
 		}
 	}
 }

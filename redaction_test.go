@@ -40,6 +40,8 @@ func secretBearing() map[string]any {
 		"MqttBrokerCredentials":    *identity.MQTT,
 		"BootstrapIdentityResult":  result,
 		"*BootstrapIdentityResult": &result,
+		"SelectedHubEndpoint":      *result.Endpoint,
+		"*SelectedHubEndpoint":     result.Endpoint,
 		"ControlPlane":             ControlPlane{APIURL: "https://api.example.com", AccessToken: "LEAK-bearer"},
 		"APIToken":                 APIToken{AccessToken: "LEAK-bearer", TokenType: "Bearer"},
 		"DeviceAuthorization":      DeviceAuthorization{DeviceCode: "LEAK-device", UserCode: "ABCD-EFGH"},
