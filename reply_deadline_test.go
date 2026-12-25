@@ -247,7 +247,11 @@ func TestAskGraceOutlastsWriteRetirement(t *testing.T) {
 	transport.ready.Store(true)
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
-	reply, err := (&Client{Transport: transport}).askWithBudget(ctx, "hello", AskOptions{RequestOptions: RequestOptions{Timeout: 200 * time.Millisecond}, ReplySettle: time.Millisecond}, true)
+	// The write is retired when the timeout ends, and the answer comes 45 ms
+	// after that. It has to be in before the ask next looks at the link, 250 ms
+	// after the hub's "waiting". A timeout of 200 ms left 5 ms for that, less
+	// than timers are late on a busy machine; 100 ms leaves 105 ms.
+	reply, err := (&Client{Transport: transport}).askWithBudget(ctx, "hello", AskOptions{RequestOptions: RequestOptions{Timeout: 100 * time.Millisecond}, ReplySettle: time.Millisecond}, true)
 	if err != nil || reply.Text != "final" {
 		t.Fatalf("%+v %v", reply, err)
 	}

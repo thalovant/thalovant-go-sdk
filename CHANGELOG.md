@@ -1,5 +1,33 @@
 # Changelog
 
+## 0.17.16 — Unreleased
+
+**A send that returns means the hub kept the connection.** Same rule as the Python SDK (thalovant-python-sdk #134). The release workflow bumps `VERSION` and `version.go`.
+
+Caveats first:
+
+- The first `Emit`, `SendUtterance`, `SendAction`, `SendCode`, `Reply`, `Propagate`, `Escalate` or `Broadcast` on a WebSocket link that has just opened with a first-contact (XX) handshake now returns up to 750 ms after the handshake (about 775 ms measured) when the hub stays silent. Nothing else is slower: a paired (KK) link, a link the hub has already sent a frame on, HTTP polling and MQTT do not wait, and `Connect`, `Ask` and `Query` keep their timing.
+- `nil` says the hub kept the connection. It does not say the hub acted on the event: a hub can take an event and drop or deny it without a word.
+- A refusal that arrives later than 750 ms after the handshake is not seen by the send.
+- MQTT and a transport of your own have no close to read. Nothing changes for them.
+- `Ask` on a link the hub refuses still ends at its own timeout, with `ErrTimeout`, not with the refusal. It never reported success.
+
+What was wrong. In an XX handshake this client's key travels in the last handshake message. The client wrote it and treated the link as up. A hub that accepts the key says nothing; a hub that pinned another key for the connection closes the socket. A fire-and-forget send made in that gap returned `nil` as soon as its frame was written, and the event was lost. `Client.Healthcheck()` reported the same link as connected.
+
+What changed:
+
+- **Fire-and-forget sends** (`Client.Emit`, `Reply`, `SendUtterance`, `SendAction`, `SendCode`, `Propagate`, `Escalate`, `Broadcast`; `Conversation.SendUtterance`, `SendAction`, `SendCode`; `HubSession.Emit` and `Reply`) write the frame once, then wait for the first of: a frame from the hub, the link still open 750 ms after the handshake (`DefaultHubSettle`), or the close. A link opened with KK, or one the hub has spoken on, has nothing to wait for.
+- **What they return when the link closes.** A close with code 1000, 1008 or no status before the hub has sent anything is the hub's refusal: a `*ClientKeyRejectedError` after an XX handshake (`errors.Is(err, ErrClientKeyRejected)`, with the key folder in use), `ErrHubRefused` otherwise. Any other close (1006, 1011, a reset) is `ErrConnection`. The same errors are returned when the close arrived first and nothing could be written; before, that was a plain "refusing to send before the v3 Noise session is established".
+- **The frame is never written twice.** A link that closes during the wait is not written to again: the hub may have taken the frame.
+- **A wait cut short is not success.** When the caller's context ends before the hub's word, the send returns `ErrTimeout` and says the message was written. The link is left up.
+- **Closing the client during the wait** ends the send with `nil` when nothing was heard from the hub. A refusal or a drop already read is still returned. A link taken down by anything other than the caller's own `Close` is `ErrConnection`.
+- **`Client.Healthcheck()`** waits for the same signals on a link that has just opened (at most until the end of the window) and never reports a refused link as up: it reads not connected, with the refusal as `LastError`. On an accepted link its result is unchanged.
+- **New: `Client.HealthcheckContext(ctx)`** returns the health and, when the hub refused the link, the refusal as an error. A program that polls should stop on it. A link that is up while the hub's word could not be had (the context ended first) reads `HandshakeComplete: false` with "not confirmed" in `LastError`.
+
+How it decides "still open": the goroutine that reads the socket ends the window itself, with a read deadline, and looks at the socket once more before it calls the link quiet. A hub that pings does not keep it waiting: once the reader has been through what the socket held when the window ended, the link counts as open. A timer on another goroutine would accept a refused link whenever the reader had not run yet. The verdict is kept per connection, so a send reads the verdict of the connection its frame went out on, also after a close or a reconnect.
+
+Tests: `sent_means_accepted_test.go` (every send and the health check against a hub that reads the client's frames and then closes; at least 37 of its 45 cases fail on 0.17.15) and `hub_link_test.go`.
+
 ## 0.17.15 — Unreleased
 
 - `Ask` normally waits 12 seconds. Only a matching recovery notice before any answer grants up to 45 additional seconds once. An explicit `RequestOptions.Timeout` or cancellation still limits the call. The client never repeats the command.

@@ -153,3 +153,23 @@ match the connector's `Targets.Pattern` (from `ListChatAppConnectors`).
 No. `fmt` (`%v`, `%+v`, `%#v`, `%s`, `%q`, `%d`) and `log/slog` print `[REDACTED]` for the secrets of a `BootstrapIdentityResult`, an `Identity`, a `ControlPlane`, an `APIToken` and the other secret-bearing types (`redaction.go`); the raw `Hub` and `Client` maps inside a result have their minted secrets replaced and `user:password@` stripped from URLs. JSON is different: only `json.Marshal(result)` is redacted (it encodes `Summary(false)`). `json.Marshal(result.Identity)` and `json.Marshal` of an `MqttBrokerCredentials` carry the real values, because that is the identity-file form: never marshal them into a log. For `log/slog`, an `Identity` is redacted as a direct attribute only; one nested in a map, slice or struct goes through `encoding/json` in `slog.JSONHandler` and keeps its secrets. `result.Client` is a plain map: `fmt.Println(result.Client)` prints what the API sent.
 
 **Managed hub recovery.** `Ask` normally waits 12 seconds. Only a matching recovery notice before any answer grants up to 45 additional seconds once. An explicit `RequestOptions.Timeout` or cancellation still limits the call. The client never repeats the command.
+
+## Why does my first `Emit` on a new connection take about 750 ms?
+
+Only on a WebSocket link that has just opened with a first-contact (XX) handshake, and only while the hub says nothing. The hub accepts this client's key by staying silent and refuses it by closing, so `Emit`, `SendUtterance`, `SendAction`, `SendCode`, `Reply`, `Propagate`, `Escalate` and `Broadcast` wait until the link has stayed open 750 ms after the handshake (`DefaultHubSettle`), or until the hub sends a frame, whichever is first. Later sends on the same link, a paired (KK) link, HTTP polling and MQTT do not wait. Before 0.17.16 the send returned at once, also when the hub was about to refuse the link.
+
+## What does `nil` from `Emit` mean?
+
+The frame was written and the hub kept the connection. It does not mean the hub acted on the event: a hub can take an event and drop or deny it without a word. Use `Ask` when you need the answer.
+
+## `Emit` returned a `*ClientKeyRejectedError`. What now?
+
+The hub pinned another key for this connection when it first connected, and closed the link when it saw this one. `KeyFolder` is the folder this client's key is in, `OtherKeyFolder` where another program reading the same identity may keep its own. Pair again, or point every program that uses the identity at the folder holding the key the hub trusts (`NoiseStateDir`). Sending again cannot fix it. The event was not delivered.
+
+## `Emit` returned `ErrTimeout` and says the message was written. Was it sent?
+
+The frame was written, and your context ended before the hub showed whether it kept the connection. The link is left up. The SDK does not write the frame again; whether to send again is yours to decide, knowing the hub may have taken the first one.
+
+## How do I check that a connection is really usable?
+
+`client.Healthcheck()` never reports a link the hub refused as up: on a link that has just opened it waits for the hub's word, at most until the end of the 750 ms window. `client.HealthcheckContext(ctx)` does the same with your context and returns the refusal as an error (`errors.Is(err, thalovant.ErrHubRefused)`); stop polling on it. A link that is up but not yet confirmed reads `HandshakeComplete: false` with "not confirmed" in `LastError`.

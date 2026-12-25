@@ -1,3 +1,21 @@
+## 2026-12-24 - Fixed: a send, and the health check, reported success on a link the hub refused
+
+Found in the Python SDK (thalovant-python-sdk #134) and present here. After an XX handshake the client's key travels in the last handshake message; the hub accepts it by saying nothing and refuses it by closing. `Client.Emit()` (`client.go`) went to `WSSTransport.sendHiveMessage()` (`transport_wss.go`) and returned `nil` once the frame was written, so a send made before the hub's close arrived was reported sent and lost. `Client.Healthcheck()` returned the transport's flags, which said connected. The refusal was only read by `Connect`.
+
+Evidence: `sent_means_accepted_test.go` run against 0.17.15 (commit `20bdb64`): 37 to 39 of 45 cases fail (two depend on timing there), 26 of them with "reported as sent on a link the hub refused" (13 public sends, each with close 1008 and with no status). All pass with the fix.
+
+Fixed in `hub_link.go` (`hubLink`, `settleConn`, `Client.publish`, `Client.confirmSent`, `Client.HealthcheckContext`), `transport_wss.go` (`openSettleWindowLocked`, `recordReadFailure`, `endedLocked`, `writeGeneration`), `client.go` (`Emit`, `Healthcheck`) and `hive.go` (`sendHive`).
+
+Still open:
+
+- **`Ask` and `Query` on a refused link end at their own timeout**, with `ErrTimeout`, not with the refusal at once. They never reported success. See SUGGESTIONS.md.
+- **`HubSession.Connect` keeps its own settle timer** (`HubSession.settle` in `session.go`): it looks at the link every 25 ms from another goroutine. If the goroutine reading the socket has not run by the end of the window, it can still count a link whose close is unread. A send on that link is then caught by the per-connection verdict.
+- **A refusal later than 750 ms after the handshake is not seen** by a send. That is the link-keeping contract's window.
+- **The window ends about 25 ms late** (`settleConfirm`): the reader looks at the socket once more before it calls the link quiet. A close read in those 25 ms is still read as a refusal.
+- **A connection that silently ignores read deadlines** (a custom `websocket.DefaultDialer.NetDialContext` returning such a connection) never ends the window; a first send on it fails with `ErrTimeout` after 5 s (`hubSettleLimit`). One that returns an error from `SetReadDeadline` falls back to a timer.
+- **MQTT and a caller's own transport** have no close to read, and HTTP polling relies on the hub answering each request. No wait was added there.
+- **A write that fails** on a link the hub has not spoken on now takes up to 250 ms longer to return (`closeCodeGrace`), so the reader can deliver the hub's close first.
+
 ## 2026-12-17 - Fixed: a question was lost to a short disconnect; open: one written to a dying link
 
 A question asked while the link was down, or whose link died before its first byte, failed at once (`Client.AskWithOptions()` (`client.go`, `question.go`); `question_over_a_dropped_link_test.go`). Fixed by a bounded wait. Still open by design: a question written to a connection that is already dead but not yet known to be, or cut mid-answer, fails and is not resent, because nothing says whether the hub ran it.
