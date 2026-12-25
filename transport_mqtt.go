@@ -340,8 +340,8 @@ func (t *MQTTTransport) sendHiveMessage(ctx context.Context, message HiveMessage
 	sendCtx, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
 	ctx = sendCtx
-	if err := t.lifecycleMu.Lock(ctx); err != nil {
-		return fmt.Errorf("%w: %w", ErrTimeout, err)
+	if err := lockToSend(ctx, &t.lifecycleMu); err != nil {
+		return err
 	}
 	defer t.lifecycleMu.Unlock()
 	t.mu.RLock()

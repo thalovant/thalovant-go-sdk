@@ -730,8 +730,8 @@ func elapsedMS(start time.Time, end time.Time) float64 {
 func (t *HTTPTransport) sendHiveMessage(ctx context.Context, message HiveMessage, _ bool) error {
 	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
-	if err := t.lifecycleMu.Lock(ctx); err != nil {
-		return fmt.Errorf("%w: %w", ErrTimeout, err)
+	if err := lockToSend(ctx, &t.lifecycleMu); err != nil {
+		return err
 	}
 	defer t.lifecycleMu.Unlock()
 	t.mu.RLock()

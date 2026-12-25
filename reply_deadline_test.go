@@ -208,7 +208,7 @@ func TestWaitingExtendsOnlyMatchingImplicitAsk(t *testing.T) {
 			defer cancel()
 			done := make(chan error, 1)
 			go func() {
-				reply, err := (&Client{Transport: transport}).askWithBudget(ctx, "hello", AskOptions{RequestOptions: RequestOptions{Timeout: 100 * time.Millisecond}, ReplySettle: time.Millisecond}, mode != "explicit", nil)
+				reply, err := (&Client{Transport: transport}).askWithBudget(ctx, "hello", AskOptions{RequestOptions: RequestOptions{Timeout: 100 * time.Millisecond}, ReplySettle: time.Millisecond}, mode != "explicit", time.Time{}, nil)
 				if err == nil && (reply.Text != "final" || len(reply.Events) != 1) {
 					err = errors.New("progress leaked into reply")
 				}
@@ -251,7 +251,7 @@ func TestAskGraceOutlastsWriteRetirement(t *testing.T) {
 	// after that. It has to be in before the ask next looks at the link, 250 ms
 	// after the hub's "waiting". A timeout of 200 ms left 5 ms for that, less
 	// than timers are late on a busy machine; 100 ms leaves 105 ms.
-	reply, err := (&Client{Transport: transport}).askWithBudget(ctx, "hello", AskOptions{RequestOptions: RequestOptions{Timeout: 100 * time.Millisecond}, ReplySettle: time.Millisecond}, true, nil)
+	reply, err := (&Client{Transport: transport}).askWithBudget(ctx, "hello", AskOptions{RequestOptions: RequestOptions{Timeout: 100 * time.Millisecond}, ReplySettle: time.Millisecond}, true, time.Time{}, nil)
 	if err != nil || reply.Text != "final" {
 		t.Fatalf("%+v %v", reply, err)
 	}
@@ -272,7 +272,7 @@ func (t *spokenWhileSendingTransport) EmitBus(ctx context.Context, _ string, _ D
 func TestSpeechHeardBeforeTheSendExpiresIsKept(t *testing.T) {
 	transport := &spokenWhileSendingTransport{newBlockedClientTransport()}
 	transport.ready.Store(true)
-	reply, err := (&Client{Transport: transport}).askWithBudget(context.Background(), "hello", AskOptions{RequestOptions: RequestOptions{Timeout: 100 * time.Millisecond}, ReplySettle: 400 * time.Millisecond}, true, nil)
+	reply, err := (&Client{Transport: transport}).askWithBudget(context.Background(), "hello", AskOptions{RequestOptions: RequestOptions{Timeout: 100 * time.Millisecond}, ReplySettle: 400 * time.Millisecond}, true, time.Time{}, nil)
 	if err != nil || reply.Text != "heard" {
 		t.Fatalf("%+v %v", reply, err)
 	}

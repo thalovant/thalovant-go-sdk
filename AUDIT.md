@@ -6,9 +6,11 @@ Evidence: `question_deadline_test.go` on 0.17.16 (commit `5db0907`): all 8 tests
 - `Client.askWithBudget()` (`client.go`) opened a second recovery window after the session's. `ensureForQuestion` now hands its `questionWait` over.
 - The end of the window was looked at before the wait for `connectionGate` and the transports' send locks, not after. `questionSend` (`question.go`) is asked just before the first byte (`Client.emit`, `WSSTransport.writeGeneration`, `noiseChannel.sendRetiring`), and withdraws a question that is still queued.
 - `linkProven` was one flag. `linkProof` numbers the connections, so an older wait cannot erase a newer one, and `Client.Close()` clears it again once a running `Connect` is done.
+- `MqttBrokerCredentials.String()` and `Map(false)` (`identity.go`) printed the broker URL as written, `user:password@` included, and `Identity.Summary()` copied the metadata as it was. Both now follow the Python SDK. Test: `TestIdentitySummaryIsSafeInALoggedContainer`.
 
 Still open:
 
+- **A secret-bearing value inside a logged map, slice or struct** keeps its secrets in `slog.JSONHandler`: `encoding/json` asks `MarshalJSON`, not `LogValue`, and `json.Marshal(identity)` is how an identity file is saved, so it cannot redact. `fmt` prints the secrets of a value held in an unexported field of the caller's struct, where it may not call methods. `FAQ.md` says what to log instead.
 - **Closing a failed link is not inside the timeout.** After a question that did reach the wire fails, the session closes the client before `Ask` returns. That is immediate, except while a frame is stuck in the socket: then it takes up to the client's `ConnectTimeout`.
 - **A `connect` function that ignores its context** holds `Ask` until it returns. The link it makes is kept for the next call.
 - **A transport of your own** cannot say that a question is still queued inside it, so once it has the question the SDK assumes the hub may have it.

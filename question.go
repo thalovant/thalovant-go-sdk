@@ -126,6 +126,18 @@ func admission(ctx context.Context) (context.Context, context.CancelFunc) {
 	return context.WithDeadline(ctx, by)
 }
 
+// lockToSend takes the lock a transport sends under. While it waits, a question
+// counts as queued, and a wait that ends has sent nothing.
+func lockToSend(ctx context.Context, gate *contextMutex) error {
+	questionSendOf(ctx).queue()
+	waiting, stopWaiting := admission(ctx)
+	defer stopWaiting()
+	if err := gate.Lock(waiting); err != nil {
+		return fmt.Errorf("%w: %w: %w", ErrTimeout, errNothingSent, err)
+	}
+	return nil
+}
+
 // unsentError is why a question failed without any of it being written, which
 // says nothing against the link. It reads as err and matches errNothingSent.
 type unsentError struct{ err error }

@@ -20,7 +20,10 @@ import (
 // identity-file and wire form and must keep the real values. LogValue therefore
 // protects an Identity logged as a direct slog attribute only: one nested in a
 // map, a slice or a struct is encoded by slog.JSONHandler with encoding/json
-// and keeps its secrets, so do not log such containers.
+// and keeps its secrets, so do not log such containers. The same goes for the
+// other types here, BootstrapIdentityResult excepted, and for a struct of the
+// caller's that holds one in an unexported field: fmt may not call methods
+// there and prints the fields. Identity.Summary() is safe in any container.
 
 // writeRedacted writes plain for every verb, quoted for %q, and goSyntax for %#v.
 func writeRedacted(state fmt.State, verb rune, plain string, goSyntax string) {
@@ -112,6 +115,30 @@ func userinfoSpan(value string) (from, to int, ok bool) {
 		return 0, 0, false
 	}
 	return start, start + at + 1, true
+}
+
+// secretKeyMarkers are what a metadata key contains when it names a secret, the
+// same list as the Python SDK's. The caller and the API choose the keys.
+var secretKeyMarkers = []string{
+	"password", "passwd", "secret", "token", "credential", "authorization",
+	"apikey", "accesskey", "cryptokey", "privatekey", "sessionkey",
+}
+
+// isSecretMetadataKey reads key without case and punctuation, so "API-Key",
+// "api_key" and "apiKey" are one name.
+func isSecretMetadataKey(key string) bool {
+	plain := strings.Map(func(r rune) rune {
+		if (r >= 'a' && r <= 'z') || (r >= '0' && r <= '9') {
+			return r
+		}
+		return -1
+	}, strings.ToLower(key))
+	for _, marker := range secretKeyMarkers {
+		if strings.Contains(plain, marker) {
+			return true
+		}
+	}
+	return false
 }
 
 // redactAuthorizationState replaces the state query parameter of an

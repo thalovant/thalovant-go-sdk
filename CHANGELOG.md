@@ -12,15 +12,16 @@ What may change for you:
 
 What was wrong, and is fixed:
 
-- **A question that ran out of time in line took the link down.** `HubSession.Ask` closed a healthy connection when the question had only waited too long for the link, the session or another send. Now such a question is never written, and the link stays up for the others.
+- **A question that ran out of time in line took the link down.** `HubSession.Ask` closed a healthy connection when the question had only waited too long for the link, the session or another send. Now such a question is never written, and the link stays up for the others. With a `RuntimeTransport` of your own this holds until the question is handed to it; after that a timeout does not prove that it was not sent.
 - **Two recovery windows in a row.** A question may wait 6 seconds for a dropped link. The session and then its client each counted their own, so a question could be sent long after the first 6 seconds. It is one window now.
 - **A question could be sent after that window** when another send held the connection. The time is checked again once the send has its turn, just before the first byte.
 - **A wait that ended forgot a newer connection.** If the link had come back inside the window and dropped again, the next question failed at once instead of waiting.
 - **`Close` during a `Connect`** left the client believing it still had a link to wait for, so the next question to an unreachable hub waited 6 seconds.
+- **The broker URL of an identity kept its password in print.** `user:password@` in `MqttBrokerCredentials.Endpoint` is now cut from `fmt`, `log/slog`, `Map(false)` and `Identity.Summary()`, as in every other URL. `Identity.Summary()` also replaces metadata whose key names a secret (password, token, API key and so on), as the Python SDK does; `Summary(true)` of a result and `json.Marshal` keep every value.
 
-Tests: `question_deadline_test.go`, `question_send_test.go`, and `TestSpeechHeardBeforeTheSendExpiresIsKept` in `reply_deadline_test.go` (this one also passes on 0.17.16: speech heard while the send is pending was kept already).
+Tests: `question_deadline_test.go`, `question_send_test.go`, `TestIdentitySummaryIsSafeInALoggedContainer` in `redaction_test.go`, and `TestSpeechHeardBeforeTheSendExpiresIsKept` in `reply_deadline_test.go` (this one also passes on 0.17.16: speech heard while the send is pending was kept already).
 
-Documentation: `FAQ.md` said `Summary(true)` keeps every URL as written; `data_plane_endpoints` lose `user:password@` there too. The note on intercom errors promised more than the filter does; see the correction under 0.17.9.
+Documentation: `FAQ.md` names every type that keeps its secrets when it is logged inside a map, slice or struct, and what to log instead. The README's example of a repeating announcement called an empty ID a refusal: it can also be a lost answer, to be repeated with the same key; and it now reports a failed cancel. `FAQ.md` said `Summary(true)` keeps every URL as written; `data_plane_endpoints` lose `user:password@` there too. The note on intercom errors promised more than the filter does; see the correction under 0.17.9.
 
 ## 0.17.16 — Unreleased
 

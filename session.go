@@ -869,7 +869,7 @@ func (s *HubSession) Ask(ctx context.Context, text string, options AskOptions) (
 		asked = true
 		var e error
 		if managed, ok := c.(*Client); ok {
-			reply, e = managed.askWithBudget(ctx, text, options, implicit, wait)
+			reply, e = managed.askWithBudget(ctx, text, options, implicit, deadline, wait)
 		} else {
 			reply, e = c.AskWithOptions(ctx, text, options)
 		}

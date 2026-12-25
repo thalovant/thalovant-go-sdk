@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
+	"reflect"
 	"strings"
 	"testing"
 )
@@ -118,5 +119,43 @@ func TestResultSecretsStillReachableOnPurpose(t *testing.T) {
 	}
 	if got := result.Summary(true)["identity"].(map[string]any)["access_key"]; got != "LEAK-access" {
 		t.Fatalf("Summary(true) must reveal on request: %v", got)
+	}
+}
+
+// encoding/json does not ask LogValue, and json.Marshal of an Identity is the
+// identity file, so an Identity inside a logged map keeps its secrets (FAQ.md).
+// Summary is the form that is safe there.
+func TestIdentitySummaryIsSafeInALoggedContainer(t *testing.T) {
+	identity := Identity{
+		AccessKey: "LEAK-access", Password: "LEAK-password", DefaultMaster: "wss://zoe:LEAK-url@hub.example.com",
+		DataPlaneEndpoints: HubDataPlaneEndpoints{WSS: "wss://zoe:LEAK-url@hub.example.com"},
+		MQTT:               &MqttBrokerCredentials{Endpoint: "mqtts://zoe:LEAK-url@broker.example.com", Username: "LEAK-user", Password: "LEAK-password"},
+		Metadata:           map[string]any{"room": "cuisine", "nested": []any{map[string]any{"API-Key": "LEAK-key", "refreshToken": "LEAK-token"}}},
+	}
+	var out strings.Builder
+	log := slog.New(slog.NewJSONHandler(&out, nil))
+	log.Info("m", "value", map[string]any{"identity": identity.Summary()})
+	log.Info("m", "value", identity)
+	fmt.Fprintf(&out, "%v %+v %#v", identity, identity.MQTT, identity)
+	if strings.Contains(out.String(), "LEAK") {
+		t.Fatalf("prints a secret: %s", out.String())
+	}
+	for _, want := range []string{"cuisine", "mqtts://broker.example.com"} {
+		if !strings.Contains(out.String(), want) {
+			t.Errorf("lost %q: %s", want, out.String())
+		}
+	}
+	full := BootstrapIdentityResult{Identity: identity}.Summary(true)["identity"].(map[string]any)
+	if !reflect.DeepEqual(full["metadata"], identity.Metadata) || full["mqtt"].(map[string]any)["endpoint"] != identity.MQTT.Endpoint {
+		t.Fatalf("Summary(true) must keep the values: %v", full)
+	}
+	// A saved identity is unchanged.
+	raw, err := json.Marshal(identity)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var saved Identity
+	if err := json.Unmarshal(raw, &saved); err != nil || !reflect.DeepEqual(saved, identity) {
+		t.Fatalf("json.Marshal no longer saves an identity: %v %s", err, raw)
 	}
 }

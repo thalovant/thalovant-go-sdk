@@ -49,11 +49,25 @@ func TestAQuestionBehindAFrameIsNotWrittenAfterItsTime(t *testing.T) {
 			return f.transport.EmitBus(ctx, EventRecognizerLoopUtterance, Data{}, nil)
 		},
 		"noise": func(ctx context.Context) error { return channel.send(ctx, HiveMessage{}) },
+		"https": func(ctx context.Context) error {
+			transport := NewHTTPTransport(Identity{})
+			_ = transport.lifecycleMu.Lock(context.Background())
+			return transport.EmitBus(ctx, EventRecognizerLoopUtterance, Data{}, nil)
+		},
+		"mqtt": func(ctx context.Context) error {
+			transport := &MQTTTransport{}
+			_ = transport.lifecycleMu.Lock(context.Background())
+			return transport.EmitBus(ctx, EventRecognizerLoopUtterance, Data{}, nil)
+		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			send := &questionSend{by: time.Now().Add(time.Second)}
 			ctx, cancel := context.WithTimeout(withQuestionSend(context.Background(), send), 10*time.Second)
 			defer cancel()
+			// As Client.emit does before it hands the question over.
+			if err := send.begin(); err != nil {
+				t.Fatal(err)
+			}
 			began := time.Now()
 			err := write(ctx)
 			if !errors.Is(err, errNothingSent) || time.Since(began) > 5*time.Second {
@@ -63,5 +77,22 @@ func TestAQuestionBehindAFrameIsNotWrittenAfterItsTime(t *testing.T) {
 				t.Fatal("a question that never got the lock counts as written")
 			}
 		})
+	}
+}
+
+// The client goes on with the session's deadline and starts no clock of its own.
+func TestAClientKeepsTheSessionsDeadlineForAQuestion(t *testing.T) {
+	transport := newScriptedTransport(true)
+	client := &Client{Transport: transport}
+	session := questionSession(t, func(context.Context) (HubSessionClient, error) { return client, nil })
+	if _, err := session.Ask(context.Background(), "first", AskOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	client.replyIDsMu.Lock()
+	timer := time.AfterFunc(300*time.Millisecond, client.replyIDsMu.Unlock)
+	defer timer.Stop()
+	_, err := session.Ask(context.Background(), "second", AskOptions{RequestOptions: RequestOptions{Timeout: 200 * time.Millisecond}})
+	if !errors.Is(err, ErrTimeout) || transport.questions.Load() != 1 || transport.disconnects.Load() != 0 {
+		t.Fatalf("%v, %d questions written, %d disconnects; want ErrTimeout, only the first question and the link kept", err, transport.questions.Load(), transport.disconnects.Load())
 	}
 }

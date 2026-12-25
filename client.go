@@ -738,13 +738,14 @@ func (c *Client) Ask(ctx context.Context, text string, opts RequestOptions) (Rep
 }
 
 func (c *Client) AskWithOptions(ctx context.Context, text string, opts AskOptions) (Reply, error) {
-	return c.askWithBudget(ctx, text, opts, opts.Timeout <= 0, nil)
+	return c.askWithBudget(ctx, text, opts, opts.Timeout <= 0, time.Time{}, nil)
 }
 
 // askWithBudget is AskWithOptions for a session too: implicit says the caller
-// gave no timeout, and wait is the recovery window the session already opened
+// gave no timeout, by is when the question's time ends (opts.Timeout from now
+// when it is zero), and wait is the recovery window the session already opened
 // for this question, which goes on here, nil when it opened none.
-func (c *Client) askWithBudget(ctx context.Context, text string, opts AskOptions, implicit bool, wait *questionWait) (_ Reply, err error) {
+func (c *Client) askWithBudget(ctx context.Context, text string, opts AskOptions, implicit bool, by time.Time, wait *questionWait) (_ Reply, err error) {
 	prompt := strings.TrimSpace(text)
 	if prompt == "" {
 		return Reply{}, fmt.Errorf("ask requires non-empty text")
@@ -780,7 +781,10 @@ func (c *Client) askWithBudget(ctx context.Context, text string, opts AskOptions
 	}
 	eventContext := ContextWithCorrelation(c.continueConversation(RequestContext(opts.Context, RequestContextOptions{STTLang: opts.STTLang, Pipeline: opts.Pipeline, Location: opts.Location}), askSessionID), askSessionID, c.Identity.SiteID, lang, requestID)
 	parent := ctx
-	ctx, cancel := context.WithTimeout(parent, timeout)
+	if by.IsZero() {
+		by = time.Now().Add(timeout)
+	}
+	ctx, cancel := context.WithDeadline(parent, by)
 	// The send keeps its original bound. Only the reply collector can wait longer.
 	collecting := ctx
 	var cancelGrace context.CancelFunc

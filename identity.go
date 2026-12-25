@@ -106,7 +106,7 @@ func (i Identity) String() string {
 func (m MqttBrokerCredentials) String() string {
 	return fmt.Sprintf(
 		"MqttBrokerCredentials{Endpoint:%q Username:%s Password:%s TopicPrefix:%q QOS:%d TLS:%t}",
-		m.Endpoint, redactSecret(m.Username), redactSecret(m.Password),
+		redactURLUserinfo(m.Endpoint), redactSecret(m.Username), redactSecret(m.Password),
 		redactSecret(m.TopicPrefix), m.QOS, m.TLS,
 	)
 }
@@ -140,10 +140,11 @@ func MqttBrokerCredentialsFromMap(raw any) *MqttBrokerCredentials {
 // straight at call sites.
 func (m MqttBrokerCredentials) Map(includeSecrets bool) map[string]any {
 	data := map[string]any{
-		"endpoint": m.Endpoint,
+		"endpoint": redactURLUserinfo(m.Endpoint),
 		"tls":      m.TLS,
 	}
 	if includeSecrets {
+		data["endpoint"] = m.Endpoint
 		data["username"] = m.Username
 		data["password"] = m.Password
 		if m.TopicPrefix != "" {
@@ -361,7 +362,7 @@ func (i Identity) Summary() map[string]any {
 		summary["data_plane_endpoints"] = endpoints
 	}
 	if len(i.Metadata) > 0 {
-		summary["metadata"] = cloneMap(i.Metadata)
+		summary["metadata"] = redactSensitiveTree(i.Metadata, isSecretMetadataKey)
 	}
 	if i.MQTT != nil {
 		summary["mqtt"] = i.MQTT.Map(false)
