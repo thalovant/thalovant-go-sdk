@@ -3,6 +3,7 @@ package thalovant
 import (
 	"bytes"
 	"context"
+	"net"
 	"runtime/pprof"
 	"testing"
 	"time"
@@ -108,6 +109,24 @@ func TestABusyReaderIsNotASilentHub(t *testing.T) {
 	soon(t, "it was not asked again", func() bool { now, _ := hub.counts(); return now > pinged+2 })
 	if !linkUp(transport) {
 		t.Fatalf("the link ended: %v", transport.Healthcheck().LastError)
+	}
+}
+
+// On Windows the clock can stand still from a question to its answer.
+func TestAnAnswerWithinOneTickOfTheClockCounts(t *testing.T) {
+	near, far := net.Pipe()
+	defer near.Close()
+	defer far.Close()
+	now := time.Now()
+	heard := &heardConn{Conn: near, last: now}
+	_, times := heard.lastHeard()
+	go func() { _, _ = far.Write([]byte("here")) }()
+	if _, err := heard.Read(make([]byte, 8)); err != nil {
+		t.Fatal(err)
+	}
+	heard.last = now
+	if answered, _ := heard.answered(times, now, waitABit); !answered {
+		t.Fatal("it did not count")
 	}
 }
 

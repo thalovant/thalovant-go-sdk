@@ -25,8 +25,11 @@ var errHubSilent = fmt.Errorf("%w: the hub stopped answering", ErrConnection)
 type heardConn struct {
 	net.Conn
 
-	mu      sync.Mutex
-	last    time.Time
+	mu   sync.Mutex
+	last time.Time
+	// times is how often bytes came: an answer can come within the same tick
+	// of the clock as the question, on Windows above all.
+	times   uint64
 	waiting time.Time
 }
 
@@ -39,23 +42,24 @@ func (c *heardConn) Read(p []byte) (int, error) {
 	c.waiting = time.Time{}
 	if n > 0 {
 		c.last = time.Now()
+		c.times++
 	}
 	c.mu.Unlock()
 	return n, err
 }
 
-func (c *heardConn) lastHeard() time.Time {
+func (c *heardConn) lastHeard() (time.Time, uint64) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	return c.last
+	return c.last, c.times
 }
 
-// answered reports whether bytes came after asked; if not, for how much of
-// wait the reader has still to listen before that is an answer too.
-func (c *heardConn) answered(asked time.Time, wait time.Duration) (bool, time.Duration) {
+// answered reports whether bytes came since times; if not, for how much of
+// wait after asked the reader has still to listen before that is an answer too.
+func (c *heardConn) answered(times uint64, asked time.Time, wait time.Duration) (bool, time.Duration) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if c.last.After(asked) {
+	if c.times != times {
 		return true, 0
 	}
 	if c.waiting.IsZero() {
@@ -81,7 +85,8 @@ func keepAsking(conn *websocket.Conn, heard *heardConn, after, wait time.Duratio
 		}
 	}
 	for {
-		if left := after - time.Since(heard.lastHeard()); left > 0 {
+		last, times := heard.lastHeard()
+		if left := after - time.Since(last); left > 0 {
 			if !pause(left) {
 				return false
 			}
@@ -92,7 +97,7 @@ func keepAsking(conn *websocket.Conn, heard *heardConn, after, wait time.Duratio
 		// answer, which is what counts.
 		_ = conn.WriteControl(websocket.PingMessage, nil, asked.Add(wait))
 		for {
-			answered, left := heard.answered(asked, wait)
+			answered, left := heard.answered(times, asked, wait)
 			if answered {
 				break
 			}
