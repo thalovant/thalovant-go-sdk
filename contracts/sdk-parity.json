@@ -182,22 +182,24 @@
         "context_mutex.go": "7e6043dbb6efc73d4e83d7edf8d709a26fec95453ba000900f7e053d60310065",
         "errors.go": "dd3d8510db84936a5fa86a5e31668b6d8f7de533b57095f4a7d53840d209b674",
         "home.go": "76a02d5faef835dded9fbcc9bc4e0db01f99876a52152d7ba345ddcad70c0735",
+        "moves.go": "cc4193f04349addd14c9498a0a57abdf29a6db330c68a60e5d7542617ea2d843",
         "noise_folder.go": "12f9151ebbb5b8d87e618c60355a6f0880668213482c6af843606bbe02d3aa2f",
         "noise_store.go": "7e241a9e43cfb13587dcecde0b04258ddc765e88b48c886be2a9979219f5159a",
         "rich.go": "c92c7bc4e0c5b644822b24fc30b67e1ebd91f46858427d368cac01ed1427e613",
-        "session.go": "5b1a2a396cd315b32c9b531a249eb48679571b0c2669b2cef5ca94d4991ecb1f",
+        "session.go": "89bed8a02c2695d81b92a8ec628ba1520218f90c6285be78c46f794902887654",
         "transport.go": "8ec48a9476f686c848e8eab147bd447b633e6db531376834eec417cad8238066",
         "transport_mqtt.go": "10176009b43ab924b58c496426d0e53bab2230e93c850758402c1e2f879a7fe2",
         "transport_noise.go": "6fecb99390b6125847cec38525fa12e9af019642c70d2ef83513654a86a05e4b",
         "transport_wss.go": "e5a50d6cdc9e6c114fc5e147a82c603cb2d6cc47d007d557c6210f542f698ac5"
       },
-      "reason": "home.go: HomeRequest, HomeAnswer, HomeResponse, PlainSpeech and DecodeReferences (real tags only, via rich.go's StripSSML; numeric references, the XML five and &nbsp;; Unicode White_Space), AnswerHomeRequest and AnswerHomeRequests. The hub's 10 s run from arrival: the handler gets its 9 s or what is left, on its own goroutine, and the answer goes out at the deadline whatever the handler does; the reply gets what the handler left, is never started after the bound, and is withdrawn when it passes. A handler or a Replier that ignores its context keeps its goroutine until it returns, since Go cannot stop one; while four handlers are still running past their time a request is answered timeout at once without starting its handler, and while four replies are, no reply is started and the error says so (the reference runs at most four plain handlers at once). Each AnswerHomeRequests subscription keeps its own counts; AnswerHomeRequest on its own shares one count of handlers and counts replies per Replier (an uncomparable Replier value is not counted). client.go: Client.Reply and ReplyContext, built from the context as the hub sent it; a destination with no source gets no destination. session.go: HubSession.On, OnStateChange, Reply, Connect and Run, and LinkSupervisor, the pure decision Run follows after every attempt (drop: at once; failure: the ladder; refusal: the ladder through a 600 s grace; changed key: stop). transport_wss.go: closeRefuses, the pure close rule (1000/1005/1008 during the handshake or within 750 ms after it, a code up to 250 ms late), a handshake answer that does not authenticate is a refusal, a 401/403 upgrade is a refusal, and a failed KK is followed at once by one XX in the same connect -- as it is over HTTP (transport.go) and MQTT (transport_mqtt.go), through the shared noiseChannel in transport_noise.go, which reads a failed handshake as a refusal the same way. noise_store.go: a pin mismatch is ErrHubKeyChanged, never a refusal. Run against the shared home-link vectors and link-keeping vectors: the close and supervise cases through the pure functions, the handshake cases over real WSS Noise against a loopback hub that records the patterns it saw. 0.9.1: a close after a frame that decrypted under the session's keys -- any frame, a chunk and the hub's encrypted HELLO included -- is a drop (closeRefuses' afterAuthenticatedFrame). A refusal right as an XX handshake ends, with nothing from the hub in between, is a *ClientKeyRejectedError (errors.go: ErrClientKeyRejected wraps ErrHubRefused), naming the key folder and the other likely one (noise_folder.go); after KK the same close is a plain refusal; LinkSupervisor gives up at once on LinkClientKeyRejected. Over HTTPS a 401/403 while or right after the last XX frames go out is the same verdict, and HTTPTransport.ClosedRefused reports the HTTP refusal. A reply's wait for the send path is withdrawable; a frame already being written is finished whole (errFinishing), on every transport, and the link is kept. The queued cases run over a real WSS link.",
+      "reason": "home.go: HomeRequest, HomeAnswer, HomeResponse, PlainSpeech and DecodeReferences (real tags only, via rich.go's StripSSML; numeric references, the XML five and &nbsp;; Unicode White_Space), AnswerHomeRequest and AnswerHomeRequests. The hub's 10 s run from arrival: the handler gets its 9 s or what is left, on its own goroutine, and the answer goes out at the deadline whatever the handler does; the reply gets what the handler left, is never started after the bound, and is withdrawn when it passes. A handler or a Replier that ignores its context keeps its goroutine until it returns, since Go cannot stop one; while four handlers are still running past their time a request is answered timeout at once without starting its handler, and while four replies are, no reply is started and the error says so (the reference runs at most four plain handlers at once). Each AnswerHomeRequests subscription keeps its own counts; AnswerHomeRequest on its own shares one count of handlers and counts replies per Replier (an uncomparable Replier value is not counted). client.go: Client.Reply and ReplyContext, built from the context as the hub sent it; a destination with no source gets no destination. session.go: HubSession.On, OnStateChange, Reply, Connect and Run, and LinkSupervisor, the pure decision Run follows after every attempt (drop: at once; failure: the ladder; refusal: the ladder through a 600 s grace; changed key: stop). transport_wss.go: closeRefuses, the pure close rule (1000/1005/1008 during the handshake or within 750 ms after it, a code up to 250 ms late), a handshake answer that does not authenticate is a refusal, a 401/403 upgrade is a refusal, and a failed KK is followed at once by one XX in the same connect -- as it is over HTTP (transport.go) and MQTT (transport_mqtt.go), through the shared noiseChannel in transport_noise.go, which reads a failed handshake as a refusal the same way. noise_store.go: a pin mismatch is ErrHubKeyChanged, never a refusal. Run against the shared home-link vectors and link-keeping vectors: the close and supervise cases through the pure functions, the handshake cases over real WSS Noise against a loopback hub that records the patterns it saw. 0.9.1: a close after a frame that decrypted under the session's keys -- any frame, a chunk and the hub's encrypted HELLO included -- is a drop (closeRefuses' afterAuthenticatedFrame). A refusal right as an XX handshake ends, with nothing from the hub in between, is a *ClientKeyRejectedError (errors.go: ErrClientKeyRejected wraps ErrHubRefused), naming the key folder and the other likely one (noise_folder.go); after KK the same close is a plain refusal; LinkSupervisor gives up at once on LinkClientKeyRejected. Over HTTPS a 401/403 while or right after the last XX frames go out is the same verdict, and HTTPTransport.ClosedRefused reports the HTTP refusal. A reply's wait for the send path is withdrawable; a frame already being written is finished whole (errFinishing), on every transport, and the link is kept. The queued cases run over a real WSS link. HubSession.Run follows the computer (moves.go, moves_test.go): a held link is replaced at once, once the call under way is done, when a 2 s look took over 20 s by the wall clock or this computer goes out from another address, and with no link it dials at once on a fresh ladder, the refusal clock going on; the close of the old link holds the new dial for 250 ms at most and stays the session's; Reply no longer waits for the question that holds the session.",
       "status": "required",
       "tests": {
         "conformance_record_test.go": "a12d62d75c6a8f6ff7f606d9941bc7e81fe1658d95b6547b9934f4437b970db5",
         "home_link_test.go": "acee2fee840e12ad180ccff2207c514dd7dca578ba7e48e71da5170f071f8b45",
         "home_link_vectors_test.go": "fbc11e89bffad994d29b1456fb73f828897bd3a9a8f854605c97244afa79b1bf",
         "link_keeping_vectors_test.go": "cc84252ca5a819beeb666ff670d59942ba70df4e596bb9e8572a2c0dba509e16",
+        "moves_test.go": "549d60267b22fbba0f131355f4896b9e920060ddecdb57ab93b1d6ed66daaf6b",
         "testdata/home-link-vectors.json": "bfaadf8f9c588ae79c02263743c8d3be0d80f8fad2db8ebce81158d0c336c547",
         "testdata/link-keeping-vectors.json": "eea7f573e802cf447b6776868d513ad1fb086c1ec7300629ab5f9ec09c9c3257",
         "transport_noise_test.go": "51d780e4871b79380741b2747e385c206bab0794328d424638b7cd540866c22e"
@@ -254,7 +256,7 @@
       "implementation": {
         "errors.go": "dd3d8510db84936a5fa86a5e31668b6d8f7de533b57095f4a7d53840d209b674",
         "noise_folder.go": "12f9151ebbb5b8d87e618c60355a6f0880668213482c6af843606bbe02d3aa2f",
-        "session.go": "5b1a2a396cd315b32c9b531a249eb48679571b0c2669b2cef5ca94d4991ecb1f",
+        "session.go": "89bed8a02c2695d81b92a8ec628ba1520218f90c6285be78c46f794902887654",
         "transport.go": "8ec48a9476f686c848e8eab147bd447b633e6db531376834eec417cad8238066",
         "transport_mqtt.go": "10176009b43ab924b58c496426d0e53bab2230e93c850758402c1e2f879a7fe2",
         "transport_noise.go": "6fecb99390b6125847cec38525fa12e9af019642c70d2ef83513654a86a05e4b"
@@ -306,7 +308,7 @@
       "implementation": {
         "client.go": "37aeaf428fcfa2e2db72441b351abaefee9467b543419325277b13f6f7201a89",
         "errors.go": "dd3d8510db84936a5fa86a5e31668b6d8f7de533b57095f4a7d53840d209b674",
-        "session.go": "5b1a2a396cd315b32c9b531a249eb48679571b0c2669b2cef5ca94d4991ecb1f"
+        "session.go": "89bed8a02c2695d81b92a8ec628ba1520218f90c6285be78c46f794902887654"
       },
       "reason": "refusalBelongsToAsk() and failureError() in errors.go, used by AskWithOptions() in client.go, which counts asks, queries and fire-and-forget utterances inside the shared grace window -- recorded immediately before the publish and kept when the publish errors, since the transport can fail after the hub holds the frame. PolicyDeniedError carries Quota and UnansweredError is new, both still errors.Is ErrRuntime. Run against the shared refusal vectors, decoded as map[string]any so numbers arrive as float64, plus five end-to-end asks. No reply: AskWithOptions() and Query() return ErrNoReply (errors.go; wraps ErrTimeout) only when the hub marked the turn handled or the query complete with no speech and no failure; a deadline without that mark is a plain ErrTimeout, and HubSession (session.go) keeps its link on ErrNoReply. The handled turn's conversation state is recorded before the error is returned. no_reply_vectors_test.go runs every case of no-reply-vectors.json over the bus and query transports.",
       "status": "required",
@@ -330,7 +332,7 @@
         "hub_link.go": "0e59691d0868d6d33f1fdace606390c4815ecbbc737bca7d9c4ebf6d6195362a",
         "intents.go": "f7afda5980714fa500893803da113d27ce7957048f783c9b79e5a9769ad1f21e",
         "question.go": "0caa932e7181fa27e8af81c1e8f7e55384fb9f08375da295097bf57244ed0cc2",
-        "session.go": "5b1a2a396cd315b32c9b531a249eb48679571b0c2669b2cef5ca94d4991ecb1f",
+        "session.go": "89bed8a02c2695d81b92a8ec628ba1520218f90c6285be78c46f794902887654",
         "transport.go": "8ec48a9476f686c848e8eab147bd447b633e6db531376834eec417cad8238066",
         "transport_noise.go": "6fecb99390b6125847cec38525fa12e9af019642c70d2ef83513654a86a05e4b",
         "transport_wss.go": "e5a50d6cdc9e6c114fc5e147a82c603cb2d6cc47d007d557c6210f542f698ac5"
@@ -353,12 +355,14 @@
     },
     "session": {
       "implementation": {
+        "moves.go": "cc4193f04349addd14c9498a0a57abdf29a6db330c68a60e5d7542617ea2d843",
         "question.go": "0caa932e7181fa27e8af81c1e8f7e55384fb9f08375da295097bf57244ed0cc2",
-        "session.go": "5b1a2a396cd315b32c9b531a249eb48679571b0c2669b2cef5ca94d4991ecb1f"
+        "session.go": "89bed8a02c2695d81b92a8ec628ba1520218f90c6285be78c46f794902887654"
       },
-      "reason": "Applicable public behavior is implemented and exercised by the named regression suites and shared fixtures. The connected-client factory owns failed connection cleanup; Python performs that dial internally and retains failed retirement before replacement.",
+      "reason": "Applicable public behavior is implemented and exercised by the named regression suites and shared fixtures. The connected-client factory owns failed connection cleanup; Python performs that dial internally and retains failed retirement before replacement. HubSession.Run follows the computer (moves.go, moves_test.go): a held link is replaced at once, once the call under way is done, when a 2 s look took over 20 s by the wall clock or this computer goes out from another address, and with no link it dials at once on a fresh ladder, the refusal clock going on; the close of the old link holds the new dial for 250 ms at most and stays the session's; Reply no longer waits for the question that holds the session.",
       "status": "required",
       "tests": {
+        "moves_test.go": "549d60267b22fbba0f131355f4896b9e920060ddecdb57ab93b1d6ed66daaf6b",
         "question_deadline_test.go": "5590cd041910c11194627a744d210485c40bc77b9b931673bdfa37dcdb4201e7",
         "question_over_a_dropped_link_test.go": "4e92330ada2e51a2960c5593bffd3ca72d5606ad503bb3bf8a5e51a1574c0522",
         "question_send_test.go": "592d143faab33136d547c198eb6b2cb01b0e5829834568a38e1938be769e689b",
@@ -405,7 +409,8 @@
     "3518b4993cd90d5e37c54bced7ac4e817c0da2f816111dbabd1633d050d24a4f",
     "3d1da709c8ed4b3bf79e808df8031e3def8ce26675e05f30e0f8c63571fbdd24",
     "afabee10879a75fdb9076de0201c261d65301f41fc5b6206e5b09b5df0efe72b",
-    "6b71813d4c50838a85d5b83c4920dad19d0f2e4155e74d413f229db9b833ad4e"
+    "6b71813d4c50838a85d5b83c4920dad19d0f2e4155e74d413f229db9b833ad4e",
+    "526244e701c48b311d27d677bc4cdc1ed3bb899e59047e4c53a5974c09920a0d"
   ],
   "schema_version": 1
 }

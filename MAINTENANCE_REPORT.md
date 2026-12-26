@@ -1,3 +1,15 @@
+## 2026-12-26 - A session follows a sleep and a new network, and replies during a question
+
+Limits first: only while `HubSession.Run` runs; a sleep of less than 20 seconds is not seen; a real sleep, a real change of network and a real hub were not tried.
+
+Changed: `moves.go` (new: `moves`, `ownAddresses`), `session.go` (`Run`, `runWatching`, `watch`, `pause`, `leaveBehind`, `closeLeaving`, `retire`, `Reply`, `admitted`, `Close`, `LinkSupervisor.Moved`), `moves_test.go` (new), `contracts/sdk-parity.json`. Ported from the Python SDK (`docs/follow-the-computer-porting.md` there); the reply follows the Rust SDK 0.19.22, whose session has one gate too.
+
+The parity record adds Python reference `526244e701c4`. No version change: the release workflow sets it on merge.
+
+Verification, on a laptop and in-process fakes only: `gofmt`, `go vet ./...`, `go test -race ./...`, `check-sdk-parity.py --consumer thalovant-go-sdk`. The new tests pass 10 times in a row under `-race`, and 11 of 15 fail when a move is never told and a reply takes its turn as before. A process with a session was frozen for 25 seconds, twice: a new link 0.9 and 1.1 s after it woke up, of which 0.75 s is the settle window. With the old connection gone silent behind a proxy, the new link was up 1.2 to 2.6 s after the move (three runs).
+
+Transparency Report: AI model Claude Opus 5.6 (Claude Code). Actions: wrote the change, the tests and these notes. Oversight: task set by the owner; no line-by-line human review.
+
 ## 2026-12-25 - One question, one deadline
 
 Before: `HubSession.Ask` did not count the wait for the session's other calls or the first dial in `Timeout`; it closed a healthy link when a question had only waited too long; the 6 seconds a question may wait for a dropped link could be spent twice; and a question could be written after that window when another send held the connection. Now one deadline covers the call, one window covers the recovery, and a question still queued when its time ends is never written and leaves the link up.

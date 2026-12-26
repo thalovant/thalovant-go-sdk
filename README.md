@@ -99,6 +99,9 @@ These topics have no counterpart on the documentation page, so a short version s
 - **Nothing to say.** A hub that finishes a request without speaking, as it does for "stop", returns
   `thalovant.ErrNoReply`. It is a kind of `ErrTimeout`, so check `errors.Is(err, thalovant.ErrNoReply)`
   first. A `HubSession` keeps its link on it.
+- **Staying connected.** `HubSession.Run(ctx)` keeps a link until `Close`. After a sleep of more than
+  20 seconds or on a new network it replaces the link within about 3 seconds, once a question under
+  way is done. A shorter sleep on the same network is not noticed. `Reply` goes out while a question waits.
 - **Transport security.** `wss`, `https`, and `mqtt` perform the HiveMind v3 Noise handshake. The
   client key (`noise_key`) and pinned hub keys (`noise_pins.json`) live in `NoiseStateDir` when you
   set it; otherwise in the directory of the identity file the SDK read, or, for an identity that
@@ -557,4 +560,4 @@ Report vulnerabilities as described in [SECURITY.md](SECURITY.md).
 
 `Ask` normally waits 12 seconds. Only a matching recovery notice before any answer grants up to 45 additional seconds once. An explicit `RequestOptions.Timeout` or cancellation still limits the call: on a `HubSession` it covers the whole call, the wait for the session's other calls and for the link included. Closing a link that failed can add up to the client's `ConnectTimeout`. The client never repeats the command.
 
-A session serializes calls. Use independent sessions for unrelated work. Its built-in client preserves the default wait after reconnecting. A custom session client receives the remaining time as an explicit deadline. If the client connection closes after a queue notice, check the outcome before trying again.
+A session serializes calls, except that `Reply` does not wait for a question. Use independent sessions for unrelated work. Its built-in client preserves the default wait after reconnecting. A custom session client receives the remaining time as an explicit deadline. If the client connection closes after a queue notice, check the outcome before trying again.

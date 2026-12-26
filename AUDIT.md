@@ -1,3 +1,15 @@
+## 2026-12-26 - Fixed: a reply waited for the question that needed it; a session follows a sleep and a new network
+
+`HubSession.Reply()` (`session.go`) took the session's gate, which an `Ask` holds until its answer. A hub that asks something during a question and needs that reply to answer got it after the question had timed out. It now goes out on the present link beside the question. Tests: `TestAReplyGoesOutWhileAQuestionWaits`, `TestAReplyThatFailsLeavesTheLinkToTheQuestion`.
+
+`HubSession.Run()` replaces its link when the computer moved (`moves.go`, `leaveBehind` in `session.go`, `moves_test.go`). Known limits:
+
+- A session nobody runs is not watched, and a sleep of less than 20 seconds on the same network is not seen. The Python SDK pings its hub every 20 seconds and finds a dead link by that; this SDK does not (see `SUGGESTIONS.md`).
+- A temporary IPv6 address that is renewed, or a VPN that starts, replaces a link that may still have worked. So does a clock put forward by more than 20 seconds. It costs one reconnection, never a question.
+- HTTPS polling and MQTT say goodbye to the hub when they close, for up to 2 seconds on a dead network. It holds up no dial. A real change of network was not tried with either of them.
+- `Run` returns once the close of an old link has returned. A client of your own whose `Close` ignores its context holds it.
+- A `Reply` beside a question is not counted as a call: a link that is replaced just as the question ends can cut it, and it then returns an error.
+
 ## 2026-12-25 - Fixed: a question's time was counted in pieces, and running out of it took the link down
 
 Evidence: `question_deadline_test.go` on 0.17.16 (commit `5db0907`): all 8 tests fail.
