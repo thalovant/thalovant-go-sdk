@@ -2,6 +2,7 @@ package thalovant
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/base64"
 	"encoding/hex"
@@ -69,6 +70,8 @@ type WSSTransport struct {
 	watch *settleConn
 	// dial replaces the TCP dial of the next connection; tests set it.
 	dial func(ctx context.Context, network, address string) (net.Conn, error)
+	// askAfter and askWait replace pingAfter and pingWait; tests set them.
+	askAfter, askWait time.Duration
 
 	// generation identifies one connection attempt. Disconnect does not wait
 	// for readLoop to exit, so a loop from a previous attempt can still be
@@ -219,7 +222,19 @@ func (t *WSSTransport) connectGeneration(ctx context.Context, generation uint64)
 	t.connection.markOpen(time.Now(), true)
 	ready, closed := t.handshakeReady, t.readDone
 	t.mu.Unlock()
-	go t.readLoop(context.Background(), conn, generation, link)
+	over := make(chan struct{})
+	go func() {
+		defer close(over)
+		t.readLoop(context.Background(), conn, generation, link)
+	}()
+	if watch := watched.Load(); watch != nil {
+		go func() {
+			if keepAsking(conn, watch.heard, cmp.Or(t.askAfter, pingAfter), cmp.Or(t.askWait, pingWait), over) {
+				t.recordReadFailure(generation, errHubSilent)
+				_ = conn.Close()
+			}
+		}()
+	}
 	select {
 	case <-ctx.Done():
 		return fmt.Errorf("%w: %w", ErrTimeout, ctx.Err())
@@ -745,7 +760,8 @@ func (t *WSSTransport) settleDialer() (*websocket.Dialer, *atomic.Pointer[settle
 			if err != nil {
 				return nil, err
 			}
-			settling := &settleConn{Conn: conn}
+			heard := &heardConn{Conn: conn, last: time.Now()}
+			settling := &settleConn{Conn: heard, heard: heard}
 			watched.Store(settling)
 			return settling, nil
 		}

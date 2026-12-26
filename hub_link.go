@@ -272,6 +272,7 @@ func (c *Client) HealthcheckContext(ctx context.Context) (TransportHealth, error
 // them: a read that timed out there would break the WebSocket.
 type settleConn struct {
 	net.Conn
+	heard *heardConn
 
 	mu    sync.Mutex
 	until time.Time

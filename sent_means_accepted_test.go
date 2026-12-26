@@ -47,6 +47,8 @@ type hubPlan struct {
 	// chatter makes it send a WebSocket ping this often from the end of the
 	// handshake on, and nothing else.
 	chatter time.Duration
+	// mute makes it answer no ping.
+	mute bool
 }
 
 // settleHub is a loopback hub over WSS with real Noise. It always completes
@@ -63,6 +65,8 @@ type settleHub struct {
 	nudges       chan struct{}
 	connections  int
 	patterns     []string
+	// pinged is how many pings of the client it read.
+	pinged int
 	// frames is every application frame the hub read before it closed, and
 	// late counts the ones that arrived after it had sent its close.
 	frames []HiveMessage
@@ -114,6 +118,16 @@ func (h *settleHub) serve(w http.ResponseWriter, r *http.Request, responder *tra
 	h.sockets.Add(1)
 	defer h.sockets.Done()
 	defer conn.Close()
+	pong := conn.PingHandler()
+	conn.SetPingHandler(func(data string) error {
+		h.mu.Lock()
+		h.pinged++
+		h.mu.Unlock()
+		if plan.mute {
+			return nil
+		}
+		return pong(data)
+	})
 	h.mu.Lock()
 	h.connections++
 	h.mu.Unlock()

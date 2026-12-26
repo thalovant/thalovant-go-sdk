@@ -12,12 +12,6 @@
 - **Proposal:** either add `golang.org/x/text/unicode/norm` (one more module in the supply chain, already an indirect neighbour of `golang.org/x/net`) or drop the local count and let the API's 422 decide.
 - **Impact:** low effort; closes the one place the Go rule is stricter than the reference.
 
-## Ping the hub, as the Python SDK does
-
-- **Problem:** the WebSocket link sends no ping (`WSSTransport`, `transport_wss.go`). A hub that vanishes without a close is found out when the next question goes unanswered, or when TCP gives it up after minutes; until then `HubSession.Connected()` says true and events are lost. `HubSession.Run` covers a sleep and a new network of this computer, not a router that restarts or a hub that loses its power.
-- **Proposal:** ping every 20 seconds and drop the link when nothing came back, as `WSS_HEARTBEAT_SECONDS` does in the Python SDK.
-- **Impact:** medium; a dead link is found within about half a minute whatever killed it.
-
 ## Shared intercom vectors
 
 - **Problem:** `intercom` has no conformance vectors; the text rule (NFC, 1-280, `<` `>`, control/bidi/format characters, lone surrogates), the do-not-disturb rule (valid IANA zone, `start != end`) and the problem-code to error-kind mapping are proved by each SDK's own tests and can drift between five implementations on different Unicode and timezone databases (the Go port already differs on NFC).

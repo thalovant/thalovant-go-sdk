@@ -103,8 +103,8 @@ These topics have no counterpart on the documentation page, so a short version s
   `ctx` ends, when the hub's key changed, and when the hub refuses this client for good: handle its
   error. After a sleep of more than about 20 seconds or on a new network it replaces the link, once a
   question under way is done. In tests on one computer that took 1 to 3 seconds; a real network can
-  take longer. A shorter sleep on the same network may go unnoticed. `Reply` goes out while a
-  question waits.
+  take longer. A hub that is gone without a word is noticed within about half a minute (WebSocket).
+  `Reply` goes out while a question waits.
 - **Transport security.** `wss`, `https`, and `mqtt` perform the HiveMind v3 Noise handshake. The
   client key (`noise_key`) and pinned hub keys (`noise_pins.json`) live in `NoiseStateDir` when you
   set it; otherwise in the directory of the identity file the SDK read, or, for an identity that

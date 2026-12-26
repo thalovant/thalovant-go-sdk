@@ -6,6 +6,10 @@ If the link was up and drops, `Client.AskWithOptions()` (`client.go`, `question.
 ## What happens when the computer sleeps or changes network?
 `HubSession.Run` replaces the link after a new network, or after a sleep of more than about 20 seconds. In tests on one computer that took 1 to 3 seconds; a real network can take longer. It waits for a question under way to end first. A question already sent is left to its own timeout and is never sent again. A session nobody runs is not watched. Code: `moves.go`, `HubSession.runWatching` and `HubSession.leaveBehind` (`session.go`); tests: `moves_test.go`.
 
+## What if the hub disappears while my computer stays where it is?
+
+The WebSocket link asks the hub for a sign of life after 20 seconds of silence, and ends when nothing comes back within 10 (0.17.19 and later). `HubSession.Run` then dials again; without it, the next call finds the link closed. MQTT and HTTPS polling do not use this ping. Code: `ping.go`; tests: `ping_test.go`.
+
 ## Can I answer the hub while a question is under way?
 Yes, with `HubSession.Reply`: since 0.17.18 it does not wait for an `Ask` of the same session. `Emit` and a second `Ask` still wait their turn.
 
