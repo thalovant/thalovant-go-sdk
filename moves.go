@@ -85,8 +85,10 @@ func (m *moves) moved() bool {
 // next ends the look under way and starts another one. It reports whether there
 // was a move, in this look or in one that is still pending.
 func (m *moves) next() bool {
-	before, slept := m.here, m.wall().Sub(m.since) > sleptAfter
-	m.here, m.since = m.look(), m.wall()
+	// Read before the look: a sleep while it looks then counts in the next one.
+	before, now := m.here, m.wall()
+	slept := now.Sub(m.since) > sleptAfter
+	m.here, m.since = m.look(), now
 	m.pending = m.pending || slept || m.here != before
 	return m.pending
 }

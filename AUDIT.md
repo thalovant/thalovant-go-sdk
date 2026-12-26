@@ -19,6 +19,9 @@ Fixed after the automated review, each with a test that fails without it:
 - A `Reply` that could not be encoded cut the question's link, because the client cleans up after a failed send (`Client.emitOwned`, `client.go`).
 - A `Reply` still waiting for the hub's word returned `nil` when a move closed its link. The session's own close counted as the caller's (`Client.closeLink`).
 - `Close` could hold the session while it waited for an old client whose close only `Run` ends, and `Run` waited for the session. Calls in line now end when the session closes (`acquire`).
+- `Run` returned `ErrConnection` when the session closed while it waited to drop a dead link. It returns `nil`, as at any other close (`runWatching`).
+- A `Reply` in line behind another one did not end when the session closed (`replyBeside`).
+- A sleep that fell inside a look, between its two readings of the clock, was lost (`moves.next`).
 
 ## 2026-12-25 - Fixed: a question's time was counted in pieces, and running out of it took the link down
 

@@ -10,6 +10,8 @@ Verification, on a laptop and in-process fakes only: `gofmt`, `go vet ./...`, `g
 
 After the automated review: `moves.go` (`keepLooking`, `next`), `session.go` (`runWatching`, `watch`, `pause`, `Reply`, `replyBeside`, `questionOut`, `closeClient`, `acquire`), `client.go` (`emitOwned`, `closeLink`), more tests in `moves_test.go`, and the notes: measured times instead of a promise, and when `Run` returns. What was fixed and what stays open is in `AUDIT.md`. Then `gofmt`, `go vet ./...` and `go test -race ./...` pass. The tests of the move and of the reply pass 10 times in a row under `-race`. Each of the seven new tests fails on the code before. The freeze was not measured again. One older test fails now and then: `TestASendOnALinkAlreadyProvenDoesNotWait/paired,_KK` dials again before its fake hub has kept the key of the first link. It failed once in two full runs; on a loaded processor it failed 36 times of 160 without this change and 29 of 160 with it. It is not changed here.
 
+After the second review: `runWatching`, `replyBeside` and `moves.next`, each with a test that fails without it. The tests of the move, the reply and the close pass 5 times in a row under `-race`, then `go test -race ./...` passes.
+
 Transparency Report: AI model Claude Opus 5.6 (Claude Code). Actions: wrote the change, the tests and these notes. Oversight: task set by the owner; no line-by-line human review.
 
 ## 2026-12-25 - One question, one deadline

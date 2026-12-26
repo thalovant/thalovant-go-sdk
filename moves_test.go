@@ -680,6 +680,71 @@ func TestCloseEndsRunBehindAQuestion(t *testing.T) {
 	}
 }
 
+func TestCloseEndsRunThatFoundItsLinkDeadUnderAQuestion(t *testing.T) {
+	s := runMoving(t, time.Minute, slowPolicy(), nil)
+	s.up(t, 1)
+	link := s.link(0)
+	asked := s.ask(t, link, "one")
+	link.kill()
+	time.Sleep(2 * hubLinkCheck) // Run now waits for the question, to drop the link
+	closed := make(chan error, 1)
+	go func() { closed <- s.Close(context.Background()) }()
+	s.ended(t)
+	link.answers <- nil
+	if err := errors.Join(<-asked, <-closed); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestCloseEndsAReplyThatWaitsBehindAnother(t *testing.T) {
+	link := &heldLink{
+		movingLink: movingLink{asking: make(chan string, 1), answers: make(chan error)},
+		sending:    make(chan string, 2), release: make(chan struct{}),
+	}
+	session, err := NewHubSession(func(context.Context) (HubSessionClient, error) { return link, nil }, slowPolicy(), WithSettle(0))
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	asked := make(chan error, 1)
+	go func() { _, err := session.Ask(ctx, "one", askWithin(30*time.Second)); asked <- err }()
+	<-link.asking
+	event := Event{Name: "ask", Context: Context{}}
+	first, second := make(chan error, 1), make(chan error, 1)
+	go func() { first <- session.Reply(ctx, event, "first", nil, nil) }()
+	<-link.sending
+	go func() { second <- session.Reply(ctx, event, "second", nil, nil) }()
+	time.Sleep(5 * testLook)
+	closed := make(chan error, 1)
+	go func() { closed <- session.Close(ctx) }()
+	select {
+	case err := <-second:
+		if !errors.Is(err, ErrConnection) {
+			t.Fatal(err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("the second reply still waits for the first")
+	}
+	link.release <- struct{}{}
+	link.answers <- nil
+	if err := errors.Join(<-first, <-asked, <-closed); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestASleepDuringALookIsAMove(t *testing.T) {
+	c := &computer{wall: time.Unix(1_000_000, 0)}
+	m := c.moves(testLook)
+	m.settle()
+	look := m.look
+	m.look = func() addresses { c.sleep(time.Hour); return look() }
+	m.moved()
+	m.look = look
+	if !m.moved() || m.moved() {
+		t.Fatal("the sleep is told once, by the look after it")
+	}
+}
+
 func TestAnotherAddressIsAMoveAndIsToldOnce(t *testing.T) {
 	c := &computer{wall: time.Now()} // with a monotonic reading, which must not count
 	m := c.moves(testLook)

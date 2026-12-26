@@ -182,11 +182,11 @@
         "context_mutex.go": "7e6043dbb6efc73d4e83d7edf8d709a26fec95453ba000900f7e053d60310065",
         "errors.go": "dd3d8510db84936a5fa86a5e31668b6d8f7de533b57095f4a7d53840d209b674",
         "home.go": "76a02d5faef835dded9fbcc9bc4e0db01f99876a52152d7ba345ddcad70c0735",
-        "moves.go": "84d0b5b32e531b99640a4908b3c2df7f05f1ca82a292ae225c8e6b4128417ad8",
+        "moves.go": "bd8b74380b86e8fbcd7f7e0070aa993546b2ab80dfb7420e8c1fc6dac4a58728",
         "noise_folder.go": "12f9151ebbb5b8d87e618c60355a6f0880668213482c6af843606bbe02d3aa2f",
         "noise_store.go": "7e241a9e43cfb13587dcecde0b04258ddc765e88b48c886be2a9979219f5159a",
         "rich.go": "c92c7bc4e0c5b644822b24fc30b67e1ebd91f46858427d368cac01ed1427e613",
-        "session.go": "d8fb606e655f1d7a821fdc74bf149ce5c00debdfc8d11b85773d1df21ef2c5ca",
+        "session.go": "8fbd5ee1f8d8e50303f4dbce43ac4534b70c43bc9b4899ac1362f38f1473cab9",
         "transport.go": "8ec48a9476f686c848e8eab147bd447b633e6db531376834eec417cad8238066",
         "transport_mqtt.go": "10176009b43ab924b58c496426d0e53bab2230e93c850758402c1e2f879a7fe2",
         "transport_noise.go": "6fecb99390b6125847cec38525fa12e9af019642c70d2ef83513654a86a05e4b",
@@ -199,7 +199,7 @@
         "home_link_test.go": "acee2fee840e12ad180ccff2207c514dd7dca578ba7e48e71da5170f071f8b45",
         "home_link_vectors_test.go": "fbc11e89bffad994d29b1456fb73f828897bd3a9a8f854605c97244afa79b1bf",
         "link_keeping_vectors_test.go": "cc84252ca5a819beeb666ff670d59942ba70df4e596bb9e8572a2c0dba509e16",
-        "moves_test.go": "c4cf6e95162b6b477a10eaceb533a7477d50377d1aa6b1f5c2a3e08809d9d9f9",
+        "moves_test.go": "2e27886940b3733f9b1ad207fc86a0fc6a1fb26a029f42ce21d23f36fea0b1b4",
         "testdata/home-link-vectors.json": "bfaadf8f9c588ae79c02263743c8d3be0d80f8fad2db8ebce81158d0c336c547",
         "testdata/link-keeping-vectors.json": "eea7f573e802cf447b6776868d513ad1fb086c1ec7300629ab5f9ec09c9c3257",
         "transport_noise_test.go": "51d780e4871b79380741b2747e385c206bab0794328d424638b7cd540866c22e"
@@ -256,7 +256,7 @@
       "implementation": {
         "errors.go": "dd3d8510db84936a5fa86a5e31668b6d8f7de533b57095f4a7d53840d209b674",
         "noise_folder.go": "12f9151ebbb5b8d87e618c60355a6f0880668213482c6af843606bbe02d3aa2f",
-        "session.go": "d8fb606e655f1d7a821fdc74bf149ce5c00debdfc8d11b85773d1df21ef2c5ca",
+        "session.go": "8fbd5ee1f8d8e50303f4dbce43ac4534b70c43bc9b4899ac1362f38f1473cab9",
         "transport.go": "8ec48a9476f686c848e8eab147bd447b633e6db531376834eec417cad8238066",
         "transport_mqtt.go": "10176009b43ab924b58c496426d0e53bab2230e93c850758402c1e2f879a7fe2",
         "transport_noise.go": "6fecb99390b6125847cec38525fa12e9af019642c70d2ef83513654a86a05e4b"
@@ -308,7 +308,7 @@
       "implementation": {
         "client.go": "d5ed8ad65df269ca9c3b51d9acf753e31bac73990b085bca79c01986cad01211",
         "errors.go": "dd3d8510db84936a5fa86a5e31668b6d8f7de533b57095f4a7d53840d209b674",
-        "session.go": "d8fb606e655f1d7a821fdc74bf149ce5c00debdfc8d11b85773d1df21ef2c5ca"
+        "session.go": "8fbd5ee1f8d8e50303f4dbce43ac4534b70c43bc9b4899ac1362f38f1473cab9"
       },
       "reason": "refusalBelongsToAsk() and failureError() in errors.go, used by AskWithOptions() in client.go, which counts asks, queries and fire-and-forget utterances inside the shared grace window -- recorded immediately before the publish and kept when the publish errors, since the transport can fail after the hub holds the frame. PolicyDeniedError carries Quota and UnansweredError is new, both still errors.Is ErrRuntime. Run against the shared refusal vectors, decoded as map[string]any so numbers arrive as float64, plus five end-to-end asks. No reply: AskWithOptions() and Query() return ErrNoReply (errors.go; wraps ErrTimeout) only when the hub marked the turn handled or the query complete with no speech and no failure; a deadline without that mark is a plain ErrTimeout, and HubSession (session.go) keeps its link on ErrNoReply. The handled turn's conversation state is recorded before the error is returned. no_reply_vectors_test.go runs every case of no-reply-vectors.json over the bus and query transports.",
       "status": "required",
@@ -332,7 +332,7 @@
         "hub_link.go": "0e59691d0868d6d33f1fdace606390c4815ecbbc737bca7d9c4ebf6d6195362a",
         "intents.go": "f7afda5980714fa500893803da113d27ce7957048f783c9b79e5a9769ad1f21e",
         "question.go": "0caa932e7181fa27e8af81c1e8f7e55384fb9f08375da295097bf57244ed0cc2",
-        "session.go": "d8fb606e655f1d7a821fdc74bf149ce5c00debdfc8d11b85773d1df21ef2c5ca",
+        "session.go": "8fbd5ee1f8d8e50303f4dbce43ac4534b70c43bc9b4899ac1362f38f1473cab9",
         "transport.go": "8ec48a9476f686c848e8eab147bd447b633e6db531376834eec417cad8238066",
         "transport_noise.go": "6fecb99390b6125847cec38525fa12e9af019642c70d2ef83513654a86a05e4b",
         "transport_wss.go": "e5a50d6cdc9e6c114fc5e147a82c603cb2d6cc47d007d557c6210f542f698ac5"
@@ -355,14 +355,14 @@
     },
     "session": {
       "implementation": {
-        "moves.go": "84d0b5b32e531b99640a4908b3c2df7f05f1ca82a292ae225c8e6b4128417ad8",
+        "moves.go": "bd8b74380b86e8fbcd7f7e0070aa993546b2ab80dfb7420e8c1fc6dac4a58728",
         "question.go": "0caa932e7181fa27e8af81c1e8f7e55384fb9f08375da295097bf57244ed0cc2",
-        "session.go": "d8fb606e655f1d7a821fdc74bf149ce5c00debdfc8d11b85773d1df21ef2c5ca"
+        "session.go": "8fbd5ee1f8d8e50303f4dbce43ac4534b70c43bc9b4899ac1362f38f1473cab9"
       },
       "reason": "Applicable public behavior is implemented and exercised by the named regression suites and shared fixtures. The connected-client factory owns failed connection cleanup; Python performs that dial internally and retains failed retirement before replacement. HubSession.Run follows the computer (moves.go, moves_test.go): a held link is replaced at once, once the call under way is done, when a 2 s look took over 20 s by the wall clock or this computer goes out from another address, and with no link it dials at once on a fresh ladder, the refusal clock going on; the close of the old link holds the new dial for 250 ms at most and stays the session's; Reply no longer waits for the question that holds the session, but does for its other calls, leaves the link to that question when it fails, and is an error when the session closes its link before the hub is known to have it; the looks go on during a dial.",
       "status": "required",
       "tests": {
-        "moves_test.go": "c4cf6e95162b6b477a10eaceb533a7477d50377d1aa6b1f5c2a3e08809d9d9f9",
+        "moves_test.go": "2e27886940b3733f9b1ad207fc86a0fc6a1fb26a029f42ce21d23f36fea0b1b4",
         "question_deadline_test.go": "5590cd041910c11194627a744d210485c40bc77b9b931673bdfa37dcdb4201e7",
         "question_over_a_dropped_link_test.go": "4e92330ada2e51a2960c5593bffd3ca72d5606ad503bb3bf8a5e51a1574c0522",
         "question_send_test.go": "592d143faab33136d547c198eb6b2cb01b0e5829834568a38e1938be769e689b",

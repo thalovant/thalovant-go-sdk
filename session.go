@@ -568,11 +568,11 @@ func (s *HubSession) runWatching(ctx context.Context, moves *moves) error {
 			if err == nil && left != nil {
 				err = s.leaveBehind(ctx, left, leaving, &closing)
 			}
-			if err != nil {
-				return err
-			}
 			if s.isClosed() {
 				return nil
+			}
+			if err != nil {
+				return err
 			}
 			// Dropped: the decision is to dial again at once.
 			supervisor.After(LinkDropped, time.Now())
@@ -1074,6 +1074,8 @@ func (s *HubSession) Reply(ctx context.Context, event Event, msgType string, dat
 func (s *HubSession) replyBeside(ctx context.Context, send func(HubSessionClient) error) (sent bool, err error) {
 	select {
 	case s.beside <- struct{}{}:
+	case <-s.wake:
+		return false, ErrConnection
 	case <-ctx.Done():
 		return false, ctx.Err()
 	}
