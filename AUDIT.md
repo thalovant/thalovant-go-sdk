@@ -1,3 +1,28 @@
+## 2026-12-26 - Fixed: a reply waited for the question that needed it; a session follows a sleep and a new network
+
+`HubSession.Reply()` (`session.go`) took the session's gate, which an `Ask` holds until its answer. A hub that asks something during a question and needs that reply to answer got it after the question had timed out. It now goes out on the present link beside the question. Tests: `TestAReplyGoesOutWhileAQuestionWaits`, `TestAReplyThatFailsLeavesTheLinkToTheQuestion`, `TestAReplyOvertakesAQuestionAndNothingElse`.
+
+`HubSession.Run()` replaces its link when the computer moved (`moves.go`, `leaveBehind` in `session.go`, `moves_test.go`). Known limits:
+
+- A session nobody runs is not watched, and a sleep of less than 20 seconds on the same network is not seen. The Python SDK pings its hub every 20 seconds and finds a dead link by that; this SDK does not (see `SUGGESTIONS.md`).
+- A temporary IPv6 address that is renewed, or a VPN that starts, replaces a link that may still have worked. So does a clock put forward by more than 20 seconds. It costs one reconnection, never a question.
+- HTTPS polling and MQTT say goodbye to the hub when they close, for up to 2 seconds on a dead network. It holds up no dial. A real change of network was not tried with either of them.
+- `Run` returns once the close of an old link has returned. A client of your own whose `Close` ignores its context holds it.
+- A `Reply` beside a question is not counted as a call: a link that is replaced just as the question ends can cut it, and it then returns an error (`TestAReplyWhoseLinkAMoveClosedIsAnError`).
+- **MQTT status.** The broker publishes the old connection's will, a retained "offline", when it finds that connection dead: up to 90 seconds later (`SetKeepAlive`, `SetWill`, `transport_mqtt.go`). That can replace the new link's "online" while the new link is up. Read, not tried on a broker. The old client itself never connects again (`SetAutoReconnect(false)`). A client id that stays the same would let the broker end the old connection first.
+- **HTTPS polling.** The hub knows the old and the new link by the same access key. When the old `/disconnect` takes more than 250 ms, the new link is asked for before the old one is given back: the hub can refuse it until then, and a late `/disconnect` could end the new one. Read, not tried on a hub.
+
+Fixed after the automated review, each with a test that fails without it:
+
+- A sleep during a dial was forgotten when the dial ended. `Run` now looks every 2 seconds whatever it waits for (`keepLooking`, `moves.go`), so a dial of more than 20 seconds is not taken for a sleep.
+- `Reply` went past any call, a `Connect` and an `Emit` included. It now passes a question only.
+- A `Reply` that could not be encoded cut the question's link, because the client cleans up after a failed send (`Client.emitOwned`, `client.go`).
+- A `Reply` still waiting for the hub's word returned `nil` when a move closed its link. The session's own close counted as the caller's (`Client.closeLink`).
+- `Close` could hold the session while it waited for an old client whose close only `Run` ends, and `Run` waited for the session. Calls in line now end when the session closes (`acquire`).
+- `Run` returned `ErrConnection` when the session closed while it waited to drop a dead link. It returns `nil`, as at any other close (`runWatching`).
+- A `Reply` in line behind another one did not end when the session closed (`replyBeside`).
+- A sleep that fell inside a look, between its two readings of the clock, was lost (`moves.next`).
+
 ## 2026-12-25 - Fixed: a question's time was counted in pieces, and running out of it took the link down
 
 Evidence: `question_deadline_test.go` on 0.17.16 (commit `5db0907`): all 8 tests fail.

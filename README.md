@@ -99,6 +99,12 @@ These topics have no counterpart on the documentation page, so a short version s
 - **Nothing to say.** A hub that finishes a request without speaking, as it does for "stop", returns
   `thalovant.ErrNoReply`. It is a kind of `ErrTimeout`, so check `errors.Is(err, thalovant.ErrNoReply)`
   first. A `HubSession` keeps its link on it.
+- **Staying connected.** `HubSession.Run(ctx)` keeps a link until `Close`. It returns earlier when
+  `ctx` ends, when the hub's key changed, and when the hub refuses this client for good: handle its
+  error. After a sleep of more than about 20 seconds or on a new network it replaces the link, once a
+  question under way is done. In tests on one computer that took 1 to 3 seconds; a real network can
+  take longer. A shorter sleep on the same network may go unnoticed. `Reply` goes out while a
+  question waits.
 - **Transport security.** `wss`, `https`, and `mqtt` perform the HiveMind v3 Noise handshake. The
   client key (`noise_key`) and pinned hub keys (`noise_pins.json`) live in `NoiseStateDir` when you
   set it; otherwise in the directory of the identity file the SDK read, or, for an identity that
@@ -557,4 +563,4 @@ Report vulnerabilities as described in [SECURITY.md](SECURITY.md).
 
 `Ask` normally waits 12 seconds. Only a matching recovery notice before any answer grants up to 45 additional seconds once. An explicit `RequestOptions.Timeout` or cancellation still limits the call: on a `HubSession` it covers the whole call, the wait for the session's other calls and for the link included. Closing a link that failed can add up to the client's `ConnectTimeout`. The client never repeats the command.
 
-A session serializes calls. Use independent sessions for unrelated work. Its built-in client preserves the default wait after reconnecting. A custom session client receives the remaining time as an explicit deadline. If the client connection closes after a queue notice, check the outcome before trying again.
+A session serializes calls, except that `Reply` does not wait for a question. It does wait for the other calls and replies before it. Use independent sessions for unrelated work. Its built-in client preserves the default wait after reconnecting. A custom session client receives the remaining time as an explicit deadline. If the client connection closes after a queue notice, check the outcome before trying again.

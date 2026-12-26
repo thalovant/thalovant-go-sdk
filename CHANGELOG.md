@@ -1,5 +1,29 @@
 # Changelog
 
+## 0.17.18 — Unreleased
+
+**`HubSession.Run` connects again as soon as the computer wakes up or changes network, and `HubSession.Reply` no longer waits for a question.** The release workflow bumps `VERSION` and `version.go`.
+
+What may change for you:
+
+- The link is gone after a sleep or on a new network, but nothing says so: it was found out when the next question went unanswered, or minutes later by TCP, and what the hub said meanwhile was lost. `Run` now replaces it. In tests on one computer that took 1 to 3 seconds after a new network, and about one after a sleep. A question under way is not cut; the link is replaced after it. With no link, a wait between attempts ends at once.
+- `Reply` goes out while an `Ask` of the same session waits: what the hub asks meanwhile can be part of the answer. A client of your own must therefore take `Emit` while `AskWithOptions` is under way. A `Reply` that fails then leaves the link to that question, and only one goes out at a time. It still waits for an `Emit` or a `Connect`.
+- A `Reply` whose link the session closes before the hub is known to have it returns `ErrConnection`. Only your own `Close` ends that wait with `nil`.
+- `Close` now ends at once the calls that wait for their turn, with `ErrConnection`.
+
+Read first:
+
+- `Run` looks every 2 seconds at the addresses the computer goes out from. Nothing is sent. Another address, a renewed temporary IPv6 one or a VPN included, replaces the link once.
+- A sleep of less than 20 seconds on the same network is not noticed. This SDK sends no ping of its own, so a link that such a sleep broke is found out when the next question goes unanswered.
+- Not measured over HTTPS polling and MQTT. There the hub, or whoever reads the MQTT status topic, can for a while take the old link for the new one: see `AUDIT.md`.
+
+Also:
+
+- The close of an old link holds up a new dial for a quarter of a second at most, and goes on in the background. `Run` ends it before it returns, and `Close` tries again one that failed.
+- New: `LinkSupervisor.Moved()`, for a program that keeps its own link with it.
+
+Tests: `moves_test.go`.
+
 ## 0.17.17 — Unreleased
 
 **One question, one deadline.** From the automated review comments still open on merged pull requests. The release workflow bumps `VERSION` and `version.go`.
