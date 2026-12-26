@@ -17,7 +17,7 @@
 | Sleep, new network | `HubSession.Run` replaces its link after a new network or a sleep of more than about 20 s (`moves.go`); measured on one computer: 1 to 3 s |
 | Calls of one session | one at a time; `HubSession.Reply` goes beside a question |
 | Validation | `test -z "$(gofmt -l .)"`, `go vet ./...`, `go test -race -count=1 ./...` |
-| Parity contract | `contracts/sdk-parity.json`, checked by the Python SDK's `scripts/check-sdk-parity.py --consumer thalovant-go-sdk`; reference digests accepted (latest `48d83eb3103d…`, a session follows a sleep and a new network): `8687c8429e28…` (connector-connections candidate), `57c7e71f6456…` and `6dfb3bb31ac7…` (browser-login final candidate, Python 39e31d8) |
+| Parity contract | `contracts/sdk-parity.json`, checked by the Python SDK's `scripts/check-sdk-parity.py --consumer thalovant-go-sdk`; reference digests accepted (latest `ebc9e9832711…`, a session follows a sleep and a new network): `8687c8429e28…` (connector-connections candidate), `57c7e71f6456…` and `6dfb3bb31ac7…` (browser-login final candidate, Python 39e31d8) |
 | Conformance results | `contracts/conformance-results.json`, written by `THALOVANT_CONFORMANCE_OUT=contracts/conformance-results.json go test ./...` |
 
 ## Browser sign-in (`browser_login.go`, `loopback.go`)
