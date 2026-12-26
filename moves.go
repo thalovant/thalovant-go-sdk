@@ -1,8 +1,10 @@
 package thalovant
 
 import (
+	"context"
 	"net"
 	"net/netip"
+	"sync"
 	"time"
 )
 
@@ -20,39 +22,73 @@ const sleptAfter = 20 * time.Second
 // addresses are those this computer goes out from, for IPv4 and IPv6.
 type addresses struct{ v4, v6 netip.Addr }
 
-// moves watches for a sleep and for another network, for one Run. It is not
-// safe for concurrent use.
+// moves watches for a sleep and for another network, for one Run.
 type moves struct {
 	look  func() addresses
 	clock func() time.Time
 	every time.Duration
-	here  addresses
+	// told has a value once a look has seen a move nobody has asked about.
+	told chan struct{}
+
+	mu   sync.Mutex
+	here addresses
 	// since is when the look under way began.
-	since time.Time
+	since   time.Time
+	pending bool
 }
 
 func newMoves() *moves {
-	return &moves{look: ownAddresses, clock: time.Now, every: lookEvery}
+	return &moves{look: ownAddresses, clock: time.Now, every: lookEvery, told: make(chan struct{}, 1)}
+}
+
+// keepLooking looks until ctx ends, whatever Run is waiting for meanwhile: a
+// dial may take longer than sleptAfter, and only a look that did was a sleep.
+func (m *moves) keepLooking(ctx context.Context) {
+	look := time.NewTicker(m.every)
+	defer look.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-look.C:
+			m.mu.Lock()
+			if m.next() {
+				select {
+				case m.told <- struct{}{}:
+				default:
+				}
+			}
+			m.mu.Unlock()
+		}
+	}
 }
 
 // settle makes a move, from here on, one away from the network of this moment.
-func (m *moves) settle() { m.begin() }
-
-// begin starts a look, and reports whether the network is another one than at
-// the look before.
-func (m *moves) begin() bool {
-	before := m.here
-	m.here, m.since = m.look(), m.wall()
-	return m.here != before
+func (m *moves) settle() {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.next()
+	m.pending = false
 }
 
-// moved ends the look under way, reports whether the computer slept or changed
-// network meanwhile, and starts the next one. It is asked each time a wait ends:
-// after a sleep every timer is due at once, so another one can end the wait
-// before the look does.
+// moved reports whether the computer slept or changed network since this was
+// last asked. It is asked each time a wait ends: after a sleep every timer is
+// due at once, so another one can end the wait before the look does.
 func (m *moves) moved() bool {
-	slept := m.wall().Sub(m.since) > sleptAfter
-	return m.begin() || slept
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	moved := m.next()
+	m.pending = false
+	return moved
+}
+
+// next ends the look under way and starts another one. It reports whether there
+// was a move, in this look or in one that is still pending.
+func (m *moves) next() bool {
+	before, slept := m.here, m.wall().Sub(m.since) > sleptAfter
+	m.here, m.since = m.look(), m.wall()
+	m.pending = m.pending || slept || m.here != before
+	return m.pending
 }
 
 // wall is the time without its monotonic reading, which can stop during a sleep.

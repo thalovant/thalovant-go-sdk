@@ -14,10 +14,10 @@
 | Who is signed in | `ControlPlane.GetProfile(ctx)` -> `GET /v1/users/profile` (0.17.7) |
 | Parity audit | 2026-12-14: every capability acknowledged against `e1c20e173380`; report `SmartGic/audit/SDK_PARITY_2026-12-14.md` |
 | Ask outcomes | `ErrNoReply` (hub finished with nothing said; kind of `ErrTimeout`, `HubSession` keeps the link), plain `ErrTimeout` (hub never finished, no speech and no failure event), `*UnansweredError`, `*PolicyDeniedError` |
-| Sleep, new network | `HubSession.Run` replaces its link: 1 to 3 s after a new network, about 1 s after a sleep of more than 20 s (`moves.go`) |
+| Sleep, new network | `HubSession.Run` replaces its link after a new network or a sleep of more than about 20 s (`moves.go`); measured on one computer: 1 to 3 s |
 | Calls of one session | one at a time; `HubSession.Reply` goes beside a question |
 | Validation | `test -z "$(gofmt -l .)"`, `go vet ./...`, `go test -race -count=1 ./...` |
-| Parity contract | `contracts/sdk-parity.json`, checked by the Python SDK's `scripts/check-sdk-parity.py --consumer thalovant-go-sdk`; reference digests accepted (latest `526244e701c4…`, a session follows a sleep and a new network): `8687c8429e28…` (connector-connections candidate), `57c7e71f6456…` and `6dfb3bb31ac7…` (browser-login final candidate, Python 39e31d8) |
+| Parity contract | `contracts/sdk-parity.json`, checked by the Python SDK's `scripts/check-sdk-parity.py --consumer thalovant-go-sdk`; reference digests accepted (latest `48d83eb3103d…`, a session follows a sleep and a new network): `8687c8429e28…` (connector-connections candidate), `57c7e71f6456…` and `6dfb3bb31ac7…` (browser-login final candidate, Python 39e31d8) |
 | Conformance results | `contracts/conformance-results.json`, written by `THALOVANT_CONFORMANCE_OUT=contracts/conformance-results.json go test ./...` |
 
 ## Browser sign-in (`browser_login.go`, `loopback.go`)

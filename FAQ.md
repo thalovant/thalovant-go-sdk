@@ -4,7 +4,7 @@
 If the link was up and drops, `Client.AskWithOptions()` (`client.go`, `question.go`) waits up to 6 seconds (less if the caller's timeout is shorter) for it to come back and sends the question then. If the link goes after any part of the question was written, the call fails and the question is not sent again: it may already have run. Ask again only if running it twice is harmless.
 
 ## What happens when the computer sleeps or changes network?
-`HubSession.Run` replaces the link: within about 3 seconds of a new network, and in about a second after a sleep of more than 20 seconds. It waits for a question under way to end first. A question already sent is left to its own timeout and is never sent again. A session nobody runs is not watched. Code: `moves.go`, `HubSession.runWatching` and `HubSession.leaveBehind` (`session.go`); tests: `moves_test.go`.
+`HubSession.Run` replaces the link after a new network, or after a sleep of more than about 20 seconds. In tests on one computer that took 1 to 3 seconds; a real network can take longer. It waits for a question under way to end first. A question already sent is left to its own timeout and is never sent again. A session nobody runs is not watched. Code: `moves.go`, `HubSession.runWatching` and `HubSession.leaveBehind` (`session.go`); tests: `moves_test.go`.
 
 ## Can I answer the hub while a question is under way?
 Yes, with `HubSession.Reply`: since 0.17.18 it does not wait for an `Ask` of the same session. `Emit` and a second `Ask` still wait their turn.

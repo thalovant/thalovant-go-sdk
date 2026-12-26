@@ -2,7 +2,9 @@ package thalovant
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"math"
 	"net"
 	"net/netip"
 	"reflect"
@@ -45,6 +47,7 @@ func (c *computer) moves(every time.Duration) *moves {
 		},
 		clock: func() time.Time { c.mu.Lock(); defer c.mu.Unlock(); return c.wall },
 		every: every,
+		told:  make(chan struct{}, 1),
 	}
 }
 func (c *computer) goTo(place addresses)  { c.mu.Lock(); defer c.mu.Unlock(); c.place = place }
@@ -332,6 +335,203 @@ func TestAReplyThatFailsLeavesTheLinkToTheQuestion(t *testing.T) {
 	}
 }
 
+// heldLink holds each send until the test lets it go.
+type heldLink struct {
+	movingLink
+	sending chan string
+	release chan struct{}
+}
+
+func (l *heldLink) Emit(_ context.Context, eventType string, _ Data, _ Context) error {
+	l.sending <- eventType
+	<-l.release
+	return nil
+}
+
+func TestAReplyOvertakesAQuestionAndNothingElse(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	link := &heldLink{
+		movingLink: movingLink{asking: make(chan string, 1), answers: make(chan error)},
+		sending:    make(chan string, 4), release: make(chan struct{}),
+	}
+	session, err := NewHubSession(func(context.Context) (HubSessionClient, error) { return link, nil }, slowPolicy(), WithSettle(0))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer session.Close(ctx)
+	results := make(chan error, 4)
+	event := Event{Name: "ask", Context: Context{}}
+	next := func(want string) {
+		t.Helper()
+		select {
+		case got := <-link.sending:
+			if got != want {
+				t.Fatalf("%q went out, want %q", got, want)
+			}
+		case <-ctx.Done():
+			t.Fatalf("%q never went out", want)
+		}
+	}
+	alone := func() {
+		t.Helper()
+		time.Sleep(5 * testLook)
+		if waiting := len(link.sending); waiting != 0 {
+			t.Fatalf("%q went out beside another send", <-link.sending)
+		}
+	}
+	go func() { results <- session.Emit(ctx, "event", nil, nil) }()
+	next("event")
+	go func() { results <- session.Reply(ctx, event, "first", nil, nil) }()
+	alone()
+	asked := make(chan error, 1)
+	go func() { _, err := session.Ask(ctx, "one", askWithin(10*time.Second)); asked <- err }()
+	time.Sleep(testLook)
+	// Whichever has its turn next, the reply does not wait for the answer.
+	link.release <- struct{}{}
+	next("first")
+	link.release <- struct{}{}
+	<-link.asking
+	go func() { results <- session.Reply(ctx, event, "second", nil, nil) }()
+	next("second")
+	go func() { results <- session.Reply(ctx, event, "third", nil, nil) }()
+	alone()
+	link.release <- struct{}{}
+	next("third")
+	link.release <- struct{}{}
+	for range 4 {
+		if err := <-results; err != nil {
+			t.Fatal(err)
+		}
+	}
+	link.answers <- nil
+	if err := <-asked; err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestAReplyBehindAQuestionStillInLineGoesOutBesideIt(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	link := &movingLink{asking: make(chan string, 2), answers: make(chan error)}
+	session, err := NewHubSession(func(context.Context) (HubSessionClient, error) { return link, nil }, slowPolicy(), WithSettle(0))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer session.Close(ctx)
+	// Some other call has the session, and the question is next in line.
+	session.gate <- struct{}{}
+	asked := make(chan error, 1)
+	go func() { _, err := session.Ask(ctx, "one", askWithin(10*time.Second)); asked <- err }()
+	time.Sleep(2 * testLook)
+	replied := make(chan error, 1)
+	go func() { replied <- session.Reply(ctx, Event{Name: "ask", Context: Context{}}, "answer", nil, nil) }()
+	time.Sleep(2 * testLook)
+	session.release()
+	if err := <-replied; err != nil {
+		t.Fatal(err)
+	}
+	link.answers <- nil
+	if err := <-asked; err != nil {
+		t.Fatal(err)
+	}
+}
+
+// overWSS is a session on a real client, with a question under way that the hub
+// has read and does not answer. withdraw ends that question.
+func overWSS(t *testing.T) (session *HubSession, hub *homeHub, withdraw func()) {
+	t.Helper()
+	hub = newHomeHub(t, nil, 0)
+	session, err := NewHubSession(hub.connect(t), slowPolicy(), WithSettle(0))
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	asked := make(chan struct{})
+	go func() { defer close(asked); _, _ = session.Ask(ctx, "one", askWithin(20*time.Second)) }()
+	withdraw = func() { cancel(); <-asked }
+	t.Cleanup(func() { withdraw(); _ = session.Close(context.Background()) })
+	select {
+	case <-hub.received:
+	case <-ctx.Done():
+		t.Fatal("the hub never read the question")
+	}
+	return session, hub, withdraw
+}
+
+func TestAReplyThatCannotBeEncodedLeavesTheQuestionsLink(t *testing.T) {
+	session, hub, _ := overWSS(t)
+	event := Event{Name: "ask", Context: Context{}}
+	err := session.Reply(context.Background(), event, "ask.response", Data{"value": math.NaN()}, nil)
+	var unsupported *json.UnsupportedValueError
+	if !errors.As(err, &unsupported) {
+		t.Fatalf("Reply = %v", err)
+	}
+	if !session.Connected() {
+		t.Fatal("the reply took the link from under the question")
+	}
+	if err := session.Reply(context.Background(), event, "ask.response", Data{"value": 1}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if links := hub.accepted.Load(); links != 1 {
+		t.Fatalf("%d links", links)
+	}
+}
+
+func TestAReplyWhoseLinkAMoveClosedIsAnError(t *testing.T) {
+	session, _, withdraw := overWSS(t)
+	replied := make(chan error, 1)
+	go func() {
+		replied <- session.Reply(context.Background(), Event{Name: "ask", Context: Context{}}, "ask.response", nil, nil)
+	}()
+	// Written; the hub, which says nothing, may still refuse this new link.
+	time.Sleep(5 * testLook)
+	withdraw()
+	c := &computer{}
+	ran := make(chan error, 1)
+	watched := c.moves(testLook)
+	go func() { ran <- session.runWatching(context.Background(), watched) }()
+	time.Sleep(testLook)
+	c.goTo(elsewhere)
+	if err := <-replied; !errors.Is(err, ErrConnection) {
+		t.Fatalf("Reply = %v", err)
+	}
+	if err := errors.Join(session.Close(context.Background()), <-ran); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestCloseEndsACallThatWaitsForItsTurn(t *testing.T) {
+	session, err := NewHubSession(func(context.Context) (HubSessionClient, error) { return &movingLink{}, nil }, slowPolicy())
+	if err != nil {
+		t.Fatal(err)
+	}
+	session.gate <- struct{}{}
+	ended := make(chan error, 2)
+	go func() { ended <- session.Connect(context.Background()) }()
+	go func() {
+		ended <- session.Reply(context.Background(), Event{Name: "ask", Context: Context{}}, "answer", nil, nil)
+	}()
+	time.Sleep(testLook)
+	ctx, cancel := context.WithTimeout(context.Background(), testLook)
+	defer cancel()
+	if err := session.Close(ctx); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatal(err)
+	}
+	// Run is one of them, and Close may be waiting for what Run has to end.
+	for range 2 {
+		select {
+		case err := <-ended:
+			if !errors.Is(err, ErrConnection) {
+				t.Fatal(err)
+			}
+		case <-time.After(5 * time.Second):
+			t.Fatal("it still waits")
+		}
+	}
+	session.release()
+}
+
 func TestWithNoLinkAMoveDialsAtOnceFromTheFirstStep(t *testing.T) {
 	policy := slowPolicy()
 	policy.Retry = 200 * time.Millisecond
@@ -359,6 +559,52 @@ func TestAChangeWhileDiallingIsSeenOnceTheLinkIsUp(t *testing.T) {
 		return nil
 	})
 	s.up(t, 2)
+}
+
+func TestASleepWhileDiallingIsSeen(t *testing.T) {
+	t.Run("the link comes up", func(t *testing.T) {
+		s := runMoving(t, testLook, slowPolicy(), func(c *computer, attempt int) error {
+			if attempt == 1 {
+				c.sleep(time.Hour)
+			}
+			return nil
+		})
+		s.up(t, 2)
+	})
+	t.Run("the dial fails", func(t *testing.T) {
+		s := runMoving(t, testLook, slowPolicy(), func(c *computer, attempt int) error {
+			if attempt > 1 {
+				return nil
+			}
+			c.sleep(time.Hour)
+			return ErrConnection
+		})
+		// At once, not after the first step of the ladder.
+		s.up(t, 1)
+		if tries := len(s.tried()); tries != 2 {
+			t.Fatalf("%d attempts", tries)
+		}
+	})
+}
+
+func TestALongDialIsNotASleep(t *testing.T) {
+	s := runMoving(t, testLook, slowPolicy(), func(c *computer, _ int) error {
+		// 26 seconds on a slow network, with the looks going on.
+		for range 13 {
+			looked := c.looked()
+			c.sleep(2 * time.Second)
+			for by := time.Now().Add(100 * testLook); c.looked() == looked; time.Sleep(time.Millisecond) {
+				if time.Now().After(by) {
+					return errors.New("nothing looks during the dial")
+				}
+			}
+		}
+		return nil
+	})
+	s.up(t, 1)
+	if tries := len(s.tried()); tries != 1 {
+		t.Fatalf("%d attempts", tries)
+	}
 }
 
 func TestAMoveStartsTheLadderAfreshAndLeavesTheRefusalClock(t *testing.T) {
@@ -442,7 +688,7 @@ func TestAnotherAddressIsAMoveAndIsToldOnce(t *testing.T) {
 		t.Fatal("moved without a move")
 	}
 	c.goTo(elsewhere)
-	if !m.begin() || m.moved() {
+	if !m.moved() || m.moved() {
 		t.Fatal("another address is one move")
 	}
 	c.sleep(sleptAfter)

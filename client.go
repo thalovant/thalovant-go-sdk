@@ -23,9 +23,11 @@ type Client struct {
 	// back only what it knew when it began.
 	linkProof   atomic.Uint64
 	linksProven atomic.Uint64
-	closes      atomic.Uint64
-	replyIDsMu  sync.Mutex
-	replyIDs    map[replyCorrelation]struct{}
+	// closes counts the caller's own Close calls, ends those of a session that
+	// lets go of its link too.
+	closes, ends atomic.Uint64
+	replyIDsMu   sync.Mutex
+	replyIDs     map[replyCorrelation]struct{}
 	// untrackedSends records when each fire-and-forget utterance went out;
 	// see utterancesInFlight.
 	untrackedSends []time.Time
@@ -404,6 +406,13 @@ func (c *Client) ConnectionInfo() TransportConnectionInfo {
 
 func (c *Client) Close(ctx context.Context) error {
 	c.closes.Add(1)
+	return c.closeLink(ctx)
+}
+
+// closeLink is Close for a session that gives up its link, which is not its
+// caller hanging up.
+func (c *Client) closeLink(ctx context.Context) error {
+	c.ends.Add(1)
 	c.linkProof.Store(0)
 	closeCtx, cancel := context.WithTimeout(ctx, c.connectTimeout())
 	defer cancel()
@@ -479,10 +488,16 @@ func (c *Client) Healthcheck() TransportHealth {
 // is written once and never again. A nil return says the hub kept the
 // connection, not that it acted on the event.
 func (c *Client) Emit(ctx context.Context, eventType string, data Data, eventContext Context) error {
+	return c.emitOwned(ctx, true, eventType, data, eventContext)
+}
+
+// emitOwned is Emit. Without cleanupOnError a failure leaves the link to the
+// question that is using it.
+func (c *Client) emitOwned(ctx context.Context, cleanupOnError bool, eventType string, data Data, eventContext Context) error {
 	sendCtx, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
 	if eventType != EventRecognizerLoopUtterance {
-		return c.publish(sendCtx, true, func(writing context.Context) error {
+		return c.publish(sendCtx, cleanupOnError, func(writing context.Context) error {
 			return c.Transport.EmitBus(writing, eventType, data, c.contextWithIdentityMetadata(eventContext))
 		})
 	}
@@ -499,7 +514,7 @@ func (c *Client) Emit(ctx context.Context, eventType string, data Data, eventCon
 	// hub already holds the frame, and the hub refuses what it holds. A record
 	// that need not have been there costs an ask its deadline; a missing one
 	// ends a question the hub never refused.
-	return c.publish(sendCtx, true, func(writing context.Context) error {
+	return c.publish(sendCtx, cleanupOnError, func(writing context.Context) error {
 		c.recordUntrackedSend()
 		return c.Transport.EmitBus(writing, eventType, data, c.contextWithIdentityMetadata(eventContext))
 	})
@@ -802,8 +817,8 @@ func (c *Client) askWithBudget(ctx context.Context, text string, opts AskOptions
 	var admitted atomic.Bool
 	defer cancel()
 	// A link that was up and dropped is waited for, briefly: see question.go.
-	closes := c.closes.Load()
-	stopped := func() bool { return c.closes.Load() != closes }
+	ends := c.ends.Load()
+	stopped := func() bool { return c.ends.Load() != ends }
 	proof := c.linkProof.Load()
 	proven := proof != 0
 	if wait != nil {

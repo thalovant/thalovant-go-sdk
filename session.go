@@ -74,6 +74,11 @@ type HubSession struct {
 	watchers     []*stateWatcher
 	up           bool
 	wake         chan struct{}
+	// asking is closed while the holder of the gate has a question out on
+	// asked, and beside is held by the reply that goes out meanwhile.
+	asking chan struct{}
+	asked  HubSessionClient
+	beside chan struct{}
 	// leaving are the clients of a network the computer has left whose close
 	// is not known to be done. Only the holder of the gate touches it.
 	leaving []*leavingClient
@@ -154,6 +159,7 @@ func NewHubSession(connect func(context.Context) (HubSessionClient, error), poli
 		connect: connect, policy: policy, clock: time.Now, gate: make(chan struct{}, 1), retryWait: policy.Retry,
 		settleWindow: DefaultHubSettle, refusalGrace: DefaultHubRefusalGrace,
 		handlers: map[string][]*sessionHandler{}, wake: make(chan struct{}),
+		asking: make(chan struct{}), beside: make(chan struct{}, 1),
 	}
 	for _, option := range options {
 		if option != nil {
@@ -173,23 +179,54 @@ func (s *HubSession) ProbeDelay() time.Duration {
 }
 func (s *HubSession) acquire(ctx context.Context) error {
 	select {
+	case <-s.wake:
+		return ErrConnection
+	default:
+	}
+	select {
 	case s.gate <- struct{}{}:
 		if err := ctx.Err(); err != nil {
 			<-s.gate
 			return err
 		}
 		return nil
+	case <-s.wake:
+		return ErrConnection
 	case <-ctx.Done():
 		return ctx.Err()
 	}
 }
 func (s *HubSession) release() { <-s.gate }
 
+// questionOut lets replies through beside a question on client, until the
+// returned function is called.
+func (s *HubSession) questionOut(client HubSessionClient) (done func()) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.asked = client
+	close(s.asking)
+	return func() {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		s.asked, s.asking = nil, make(chan struct{})
+	}
+}
+
+// closeClient closes a client the session lets go of. Until the session itself
+// is closed that is not the caller hanging up: a message still waiting for the
+// hub's word on the link then fails.
+func (s *HubSession) closeClient(ctx context.Context, client HubSessionClient) error {
+	if managed, ok := client.(*Client); ok && !s.isClosed() {
+		return managed.closeLink(ctx)
+	}
+	return client.Close(ctx)
+}
+
 // A failed close may still own a live transport. Retain it and block a new
 // connection until cleanup succeeds; callers can retry Close with a fresh context.
 func (s *HubSession) cleanup(ctx context.Context) error {
 	if s.retired != nil {
-		if err := s.retired.Close(ctx); err != nil {
+		if err := s.closeClient(ctx, s.retired); err != nil {
 			return err
 		}
 		s.retired = nil
@@ -513,6 +550,12 @@ func (s *HubSession) runWatching(ctx context.Context, moves *moves) error {
 	leaving, stop := context.WithCancel(context.Background())
 	defer stop()
 	moves.settle()
+	var looking sync.WaitGroup
+	defer looking.Wait()
+	watching, stopLooking := context.WithCancel(ctx)
+	defer stopLooking()
+	looking.Add(1)
+	go func() { defer looking.Done(); moves.keepLooking(watching) }()
 	for {
 		if s.isClosed() {
 			return nil
@@ -695,11 +738,10 @@ func (s *HubSession) watch(ctx context.Context, moves *moves) (left HubSessionCl
 		defer s.mu.Unlock()
 		return s.client
 	}
-	if moves.begin() {
+	// It moved while nobody waited for it: during the dial, say.
+	if moves.moved() {
 		return current(), nil
 	}
-	look := time.NewTicker(moves.every)
-	defer look.Stop()
 	check := time.NewTicker(hubLinkCheck)
 	defer check.Stop()
 	for {
@@ -708,7 +750,7 @@ func (s *HubSession) watch(ctx context.Context, moves *moves) (left HubSessionCl
 			return nil, ctx.Err()
 		case <-s.wake:
 			return nil, nil
-		case <-look.C:
+		case <-moves.told:
 			if moves.moved() {
 				return current(), nil
 			}
@@ -765,7 +807,7 @@ func (s *HubSession) leaveBehind(ctx context.Context, client HubSessionClient, c
 	go func() {
 		defer running.Done()
 		defer close(old.done)
-		old.err = client.Close(closing)
+		old.err = s.closeClient(closing, client)
 	}()
 	wait := time.NewTimer(hubLeaveWait)
 	defer wait.Stop()
@@ -796,7 +838,7 @@ func (s *HubSession) closeLeaving(ctx context.Context) error {
 		select {
 		case <-old.done:
 			if old.err != nil {
-				old.err = old.client.Close(ctx)
+				old.err = s.closeClient(ctx, old.client)
 			}
 			failed = append(failed, old.err)
 		case <-ctx.Done():
@@ -810,11 +852,9 @@ func (s *HubSession) closeLeaving(ctx context.Context) error {
 // pause waits between two attempts, returning early when the session closes or
 // the computer moves, and reports whether it moved.
 func (s *HubSession) pause(ctx context.Context, wait time.Duration, moves *moves) (moved bool, err error) {
-	if moves.begin() {
+	if moves.moved() {
 		return true, nil
 	}
-	look := time.NewTicker(moves.every)
-	defer look.Stop()
 	timer := time.NewTimer(wait)
 	defer timer.Stop()
 	for {
@@ -825,7 +865,7 @@ func (s *HubSession) pause(ctx context.Context, wait time.Duration, moves *moves
 			return false, nil
 		case <-timer.C:
 			return moves.moved(), nil
-		case <-look.C:
+		case <-moves.told:
 			if moves.moved() {
 				return true, nil
 			}
@@ -983,7 +1023,9 @@ func (s *HubSession) admitted(ctx, limit context.Context, obtain func(context.Co
 // Reply answers an event the hub sent, back along the route it came
 // (OVOS-MSG-1 §5.2): see Client.Reply. Like Emit, it is never replayed. It does
 // not wait for a question under way, since what the hub asks meanwhile can be
-// part of the answer; one that fails then leaves the link to that question.
+// part of the answer; one that fails then leaves the link to that question. It
+// does wait for the session's other calls. When Run gives up the link before
+// the hub is known to have the reply, that is an error.
 func (s *HubSession) Reply(ctx context.Context, event Event, msgType string, data Data, eventContext Context) error {
 	msgType = strings.TrimSpace(msgType)
 	if msgType == "" {
@@ -993,18 +1035,56 @@ func (s *HubSession) Reply(ctx context.Context, event Event, msgType string, dat
 	if err := ctx.Err(); err != nil {
 		return err
 	}
+	for {
+		s.mu.Lock()
+		asking := s.asking
+		s.mu.Unlock()
+		select {
+		case s.gate <- struct{}{}:
+			return s.admitted(ctx, ctx, s.ensure, send)
+		case <-s.wake:
+			return ErrConnection
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-asking:
+		}
+		if sent, err := s.replyBeside(ctx, func(c HubSessionClient) error {
+			if managed, ok := c.(*Client); ok {
+				return managed.emitOwned(ctx, false, msgType, data, replyTo(event, eventContext))
+			}
+			return send(c)
+		}); sent || err != nil {
+			return err
+		}
+		// The question is over, or getting its link back.
+		select {
+		case s.gate <- struct{}{}:
+			return s.admitted(ctx, ctx, s.ensure, send)
+		case <-s.wake:
+			return ErrConnection
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(25 * time.Millisecond):
+		}
+	}
+}
+
+// replyBeside sends on the link of the question under way, after the replies
+// before it, and reports whether there was one to send on.
+func (s *HubSession) replyBeside(ctx context.Context, send func(HubSessionClient) error) (sent bool, err error) {
 	select {
-	case s.gate <- struct{}{}:
-		return s.admitted(ctx, ctx, s.ensure, send)
-	default:
+	case s.beside <- struct{}{}:
+	case <-ctx.Done():
+		return false, ctx.Err()
 	}
+	defer func() { <-s.beside }()
 	s.mu.Lock()
-	client, closed := s.client, s.closed
+	client, closed := s.asked, s.closed
 	s.mu.Unlock()
-	if !closed && Alive(client) {
-		return send(client)
+	if closed || !Alive(client) {
+		return false, nil
 	}
-	return s.call(ctx, send)
+	return true, send(client)
 }
 
 // Ask sends text and collects the answer. options.Timeout, 12 seconds when it
@@ -1041,6 +1121,7 @@ func (s *HubSession) Ask(ctx context.Context, text string, options AskOptions) (
 			options.Timeout = remaining
 		}
 		asked = true
+		defer s.questionOut(c)()
 		var e error
 		if managed, ok := c.(*Client); ok {
 			reply, e = managed.askWithBudget(ctx, text, options, implicit, deadline, wait)
@@ -1069,8 +1150,10 @@ func (s *HubSession) Close(ctx context.Context) error {
 	s.closed = true
 	s.failEvents(ErrConnection)
 	s.mu.Unlock()
-	if err := s.acquire(ctx); err != nil {
-		return err
+	select {
+	case s.gate <- struct{}{}:
+	case <-ctx.Done():
+		return ctx.Err()
 	}
 	defer s.release()
 	return errors.Join(s.drop(ctx), s.closeLeaving(ctx))
