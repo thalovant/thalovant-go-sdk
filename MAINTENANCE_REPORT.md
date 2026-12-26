@@ -1,3 +1,11 @@
+## 2026-12-26 - Python reference ebc9e9832711 recorded, no code change
+
+Why: the second review of thalovant-python-sdk #139 changed its session code, so its reference moved from `48d83eb3103d`, which was never released, to `ebc9e9832711`. The two changes are the close of an old link, which `close()` now cancels itself, and a handler that is unsubscribed while an old link still closes. Neither is needed here: `Close` ends the context that the close of an old link runs in, and events of an old link are left out by its generation number.
+
+Changed: `contracts/sdk-parity.json`, `QUICK_FACTS.md`. Verification: `check-sdk-parity.py --consumer thalovant-go-sdk` passes; no other test was run, for no code changed.
+
+Transparency Report: AI model Claude Opus 5.6 (Claude Code). Actions: compared the two sessions, recorded the reference, wrote these notes. Oversight: task set by the owner; no line-by-line human review.
+
 ## 2026-12-26 - A session follows a sleep and a new network, and replies during a question
 
 Limits first: only while `HubSession.Run` runs; a sleep of less than 20 seconds is not seen; a real sleep, a real change of network and a real hub were not tried.
