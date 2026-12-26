@@ -1,10 +1,19 @@
+## 2026-12-26 - Fixed: a hub that is gone without a word kept its link
+
+A hub that lost its power, or a router that forgot the connection, was found out when a question went unanswered or when TCP gave up after minutes. The WebSocket link now pings after 20 seconds of silence and ends when nothing comes back within 10 (`keepAsking`, `ping.go`; `connectGeneration`, `transport_wss.go`; `ping_test.go`). Known limits:
+
+- **A long upload on a slow line.** The hub's answer cannot come before the hub has read what was written ahead of the ping. If that takes more than 10 seconds and the hub says nothing meanwhile, a sound link is dropped. The Python SDK has the same limit. Read, not measured.
+- Only the WebSocket link pings. MQTT has its own keep-alive, and HTTPS polling asks the hub all the time.
+- A program that takes no events for a while holds the reader. The 10 seconds count only while the reader listens, so a dead link is found out after the program takes events again.
+- Tried on loopback hubs with shortened times, not on a hub that lost its power.
+
 ## 2026-12-26 - Fixed: a reply waited for the question that needed it; a session follows a sleep and a new network
 
 `HubSession.Reply()` (`session.go`) took the session's gate, which an `Ask` holds until its answer. A hub that asks something during a question and needs that reply to answer got it after the question had timed out. It now goes out on the present link beside the question. Tests: `TestAReplyGoesOutWhileAQuestionWaits`, `TestAReplyThatFailsLeavesTheLinkToTheQuestion`, `TestAReplyOvertakesAQuestionAndNothingElse`.
 
 `HubSession.Run()` replaces its link when the computer moved (`moves.go`, `leaveBehind` in `session.go`, `moves_test.go`). Known limits:
 
-- A session nobody runs is not watched, and a sleep of less than 20 seconds on the same network is not seen. The Python SDK pings its hub every 20 seconds and finds a dead link by that; this SDK does not (see `SUGGESTIONS.md`).
+- A session nobody runs is not watched, and a sleep of less than 20 seconds on the same network is not seen. A link that such a sleep broke is found out by the ping since 0.17.19 (see above).
 - A temporary IPv6 address that is renewed, or a VPN that starts, replaces a link that may still have worked. So does a clock put forward by more than 20 seconds. It costs one reconnection, never a question.
 - HTTPS polling and MQTT say goodbye to the hub when they close, for up to 2 seconds on a dead network. It holds up no dial. A real change of network was not tried with either of them.
 - `Run` returns once the close of an old link has returned. A client of your own whose `Close` ignores its context holds it.

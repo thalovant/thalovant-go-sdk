@@ -89,6 +89,7 @@ Announce-only text spoken aloud on a hub's speakers. Not a certified safety syst
 | `nil` means | the frame was written once and the hub is known to hold the session |
 | The hub holds the session when | the handshake was KK; or the hub sent a frame that decrypted; or the link is still open `DefaultHubSettle` (750 ms) after the handshake |
 | First send on a silent XX link | returns about 775 ms after the handshake (750 ms + `settleConfirm` 25 ms) |
+| Ping of this SDK (`ping.go`, 0.17.19) | after 20 s with nothing heard; no answer within 10 s ends the link with `ErrConnection` ("the hub stopped answering"); WebSocket only |
 | WebSocket pings from the hub | are not the hub's word, and do not delay the end of the window |
 | Close 1000, 1008 or no status before any hub frame | after XX: `*ClientKeyRejectedError` (`ErrClientKeyRejected`, `ErrHubRefused`, `ErrConnection`); otherwise `ErrHubRefused` |
 | Any other close before the hub's word | `ErrConnection` |

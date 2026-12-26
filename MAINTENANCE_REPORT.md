@@ -1,3 +1,13 @@
+## 2026-12-26 - The WebSocket link pings its hub
+
+Why: a hub that vanished while the computer stayed put was found out only by a question that failed. The Python, Rust and Kotlin SDKs already ping.
+
+Changed: `ping.go` (new: `heardConn`, `keepAsking`), `transport_wss.go` (`connectGeneration`, `settleDialer`), `hub_link.go` (`settleConn.heard`), `ping_test.go` (new), `sent_means_accepted_test.go` (the test hub counts pings and can leave them unanswered). The times are those of the Python SDK (`WSS_HEARTBEAT_SECONDS`). No version change: the release workflow sets it on merge.
+
+Verification, on loopback hubs with shortened times only: `gofmt`, `go vet ./...`, `go test -race ./...`, `check-sdk-parity.py --consumer thalovant-go-sdk`. The six new tests pass 5 times in a row under `-race`, and each part switched off (the ping, the give-up, what counts as heard, the busy reader, the end) makes one fail. CI on Windows found a fault in the first version: it compared times, and an answer within the same tick of the clock did not count, so a sound link was dropped. It counts reads now.
+
+Transparency Report: AI model Claude Opus 5.6 (Claude Code). Actions: wrote the change, the tests and these notes. Oversight: task set by the owner; no line-by-line human review.
+
 ## 2026-12-26 - Python reference ebc9e9832711 recorded, no code change
 
 Why: the second review of thalovant-python-sdk #139 changed its session code, so its reference moved from `48d83eb3103d`, which was never released, to `ebc9e9832711`. The two changes are the close of an old link, which `close()` now cancels itself, and a handler that is unsubscribed while an old link still closes. Neither is needed here: `Close` ends the context that the close of an old link runs in, and events of an old link are left out by its generation number.
