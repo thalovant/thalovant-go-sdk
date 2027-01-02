@@ -3,6 +3,9 @@
 **What happens to a question when the connection drops?**
 If the link was up and drops, `Client.AskWithOptions()` (`client.go`, `question.go`) waits up to 6 seconds (less if the caller's timeout is shorter) for it to come back and sends the question then. If the link goes after any part of the question was written, the call fails and the question is not sent again: it may already have run. Ask again only if running it twice is harmless.
 
+## Why does `Connect` say "refusing ws:// to <host>"?
+The hub access key is part of the WebSocket URL. Over `ws://` it is not encrypted, so anyone between you and the hub can read it. The SDK therefore refuses a `ws://` endpoint unless the host is `localhost`, in `127.0.0.0/8` or `::1`, with `ErrCleartextRefused` (a kind of `ErrConnection`), before anything is sent. Give the identity a `wss://` endpoint. If the hub has none and you trust the network, set `AllowCleartext`: `transport.AllowCleartext = true` on a `WSSTransport`, or `NewClientWithOptions(identity, ClientOptions{AllowCleartext: true})`. `HubSession.Run` returns this error at once and does not dial again, and a question does not wait for the link. A hostname that points at your own machine is not loopback here, and neither is `::ffff:127.0.0.1`: only `localhost` and the addresses above are. Code: `authorizedWSSURL` and `isLoopbackHost` (`transport_wss.go`), `HubSession.runWatching` (`session.go`); tests: `wss_cleartext_test.go`.
+
 ## What happens when the computer sleeps or changes network?
 `HubSession.Run` replaces the link after a new network, or after a sleep of more than about 20 seconds. In tests on one computer that took 1 to 3 seconds; a real network can take longer. It waits for a question under way to end first. A question already sent is left to its own timeout and is never sent again. A session nobody runs is not watched. Code: `moves.go`, `HubSession.runWatching` and `HubSession.leaveBehind` (`session.go`); tests: `moves_test.go`.
 

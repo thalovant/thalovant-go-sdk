@@ -251,6 +251,12 @@ func (c *Client) reserveReplyID(query bool, id string) (func(), error) {
 type ClientOptions struct {
 	Protocol       HubProtocol
 	ConnectTimeout time.Duration
+	// AllowCleartext lets the WSS transport use a ws:// endpoint on a host
+	// that is not loopback (WSSTransport.AllowCleartext). The access key is
+	// then readable on the path, so set it only on a network you trust.
+	// False, the default, refuses such an endpoint when the client connects
+	// (ErrCleartextRefused).
+	AllowCleartext bool
 }
 
 func NewClient(identity Identity) *Client {
@@ -273,7 +279,9 @@ func NewClientWithOptions(identity Identity, opts ClientOptions) (*Client, error
 		if identity.EndpointFor(ProtocolWSS) == "" {
 			return nil, fmt.Errorf("%w: identity does not include a WSS endpoint", ErrProtocol)
 		}
-		return &Client{Identity: identity, Transport: NewWSSTransport(identity), ConnectTimeout: opts.ConnectTimeout}, nil
+		transport := NewWSSTransport(identity)
+		transport.AllowCleartext = opts.AllowCleartext
+		return &Client{Identity: identity, Transport: transport, ConnectTimeout: opts.ConnectTimeout}, nil
 	case ProtocolMQTT:
 		transport, err := NewMQTTTransport(identity)
 		if err != nil {

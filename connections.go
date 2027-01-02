@@ -202,6 +202,45 @@ func (c *ControlPlane) GetClient(ctx context.Context, clientID string) (map[stri
 	return c.request(ctx, http.MethodGet, "/v1/clients/"+url.PathEscape(clientID), nil, nil, true)
 }
 
+// ClientListOptions narrows and pages ListClients. The zero value asks for the
+// first hundred connections the caller may see, each with its spec.
+type ClientListOptions struct {
+	// HubID is sent as hub_id; "" sends none.
+	HubID string
+	// Limit is the page size, sent as limit; 100 when zero or negative.
+	Limit int
+	// Cursor is sent as cursor, to continue an earlier listing; "" sends none.
+	Cursor string
+	// OwnerID is sent as owner_id; "" sends none.
+	OwnerID string
+	// IncludeSpec false asks the API to leave each connection's spec out
+	// (include_spec=false). nil and true send nothing: the API includes it.
+	IncludeSpec *bool
+}
+
+// ListClients lists the connections (clients of a hub) the caller may see:
+// GET /v1/clients with the access token, as the Python reference's
+// list_clients does.
+//
+// The answer is the API's JSON object as it is, like GetClient's: the
+// reference does not say which member holds the connections or the next
+// cursor, so this SDK does not guess. A refusal is the usual *APIError
+// (errors.Is ErrAuth for a revoked token or a missing scope).
+func (c *ControlPlane) ListClients(ctx context.Context, opts ClientListOptions) (map[string]any, error) {
+	limit := opts.Limit
+	if limit <= 0 {
+		limit = 100
+	}
+	query := url.Values{"limit": []string{fmt.Sprint(limit)}}
+	setStringQuery(query, "hub_id", opts.HubID)
+	setStringQuery(query, "cursor", opts.Cursor)
+	setStringQuery(query, "owner_id", opts.OwnerID)
+	if opts.IncludeSpec != nil && !*opts.IncludeSpec {
+		query.Set("include_spec", "false")
+	}
+	return c.request(ctx, http.MethodGet, "/v1/clients?"+query.Encode(), nil, nil, true)
+}
+
 // DeleteClient deletes a connection.
 //
 // The API wants the connection's current etag as If-Match. With etag "" this

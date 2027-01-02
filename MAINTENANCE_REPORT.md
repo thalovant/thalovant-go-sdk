@@ -1,3 +1,40 @@
+## 2027-01-02: a release waits for an approval
+
+Why: in the other SDKs the registry step asks the owner first. Here the tag itself is the release, so any merge that touches the library published a version with nobody asked.
+
+Changed: `.github/workflows/auto-release.yml`, job `release`, runs in the environment `release` (created the same day: approval by the owner, branch `main` only). The tests of that job run after the approval.
+
+Not run: the next release is the first test.
+
+Transparency Report: AI model Claude Opus 5.6 (Claude Code). Actions: changed the workflow, created the environment and wrote this entry, at the owner's request. Oversight: reviewed through the pull request.
+
+## 2027-01-01 - No `ws://` to another machine without `AllowCleartext`; `ListClients`
+
+Why: a security and parity review found that the WebSocket link took `ws://` for any host while the access key is part of the URL, and that the Python SDK's `list_clients` had no counterpart here.
+
+Caveats first: nothing was compiled, vetted or tested. This machine may not build, so the Go code and its 18 tests are unproven until the pull request's CI runs. A `ws://` endpoint to another machine that worked yesterday is now refused: that is the point, and it breaks such a setup until it moves to `wss://` or sets `AllowCleartext`. `HubSession.Run` returns the refusal, so a program that ignores what `Run` returns is left without a link.
+
+Changed:
+
+- `transport_wss.go`: `WSSTransport.AllowCleartext`, `authorizedWSSURL` (refuses `ws://` off loopback), `isLoopbackHost` (new).
+- `client.go`: `ClientOptions.AllowCleartext`, handed to the transport in `NewClientWithOptions`.
+- `connections.go`: `ClientListOptions`, `ControlPlane.ListClients` (`GET /v1/clients`).
+- Follow-up, same day, to match the other SDKs: `ErrCleartextRefused` (`errors.go`), returned at once by `HubSession.Run` (`session.go`) and not waited on by a question (`question.go`); `::ffff:127.0.0.1` is no longer loopback.
+- Review finding, same day: `HTTP_PROXY` could still carry `ws://LOCALHOST`. A cleartext loopback dial now takes no proxy (`dialsLoopbackInClear`, `transport_wss.go`).
+- `wss_cleartext_test.go` (15 tests) and `list_clients_test.go` (4 tests), both new.
+- `contracts/sdk-parity.json`: new sha256 of `client.go`, `connections.go`, `errors.go`, `question.go`, `session.go`, `transport_wss.go` and `question_over_a_dropped_link_test.go` wherever they are evidence; the two test files added under `runtime` and `connection-kinds`, with a sentence each in the reason. No reference digest added: the Python SDK's own change is recorded when it is published.
+- `CHANGELOG.md`, `README.md`, `QUICK_FACTS.md` (its version line said 0.17.4; `VERSION` is 0.17.20), `FAQ.md`, `AUDIT.md`, `SUGGESTIONS.md`.
+
+Not changed: `VERSION`, `version.go`, `go.mod`. `ListClients` returns `map[string]any`, not a struct: the Python SDK returns the raw body and names none of its fields.
+
+Verification:
+
+- Run: `gofmt -l .` (lists nothing, so every file parses and is formatted); `sha256sum` of the nine evidence files against the record; `check-sdk-parity.py --workspace .. --consumer thalovant-go-sdk` with the Python SDK at `c2bbc97`: "SDK parity reference and thalovant-go-sdk acceptance records verified", before and after.
+- Not run: `go build`, `go vet ./...`, `go test ./...` (no `-race` run either), `govulncheck`, the published-module smoke test, and any real hub. The parity check compares hashes; it says nothing about whether the tests pass. The contract's README wants the suites rerun before evidence is refreshed. Here the hashes were refreshed without that, so CI has to make up for it before merge.
+- Read, not run: every existing test reaches its hub over `ws://127.0.0.1` (`httptest`, or a listener on `127.0.0.1`), so none should meet the refusal.
+
+Transparency Report: AI models Claude Fable 5.2 and Claude Opus 5.6 (Claude Code). Actions: wrote the change, the tests and these notes, at the owner's request. Oversight: reviewed through the pull request.
+
 ## 2027-01-01 - The version commit is pushed by an app; main takes pull requests only
 
 Why: since 2027-01-01 every default branch of the organisation refuses a direct push (rule "pull request required", after the intruder's pushes of 2026-12-31). Auto Release pushed its version commit to `main` with the workflow token, so every release would have stopped at that push.

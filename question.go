@@ -39,9 +39,10 @@ func isNotSent(err error) bool {
 }
 
 // questionWorthWaitingFor reports whether err is a link that may come back. A
-// hub that refused the credentials or changed its key will say so again.
+// hub that refused the credentials or changed its key will say so again, and so
+// will this SDK about a ws:// endpoint it does not dial.
 func questionWorthWaitingFor(err error) bool {
-	if errors.Is(err, ErrHubRefused) || errors.Is(err, ErrClientKeyRejected) || errors.Is(err, ErrHubKeyChanged) {
+	if errors.Is(err, ErrCleartextRefused) || errors.Is(err, ErrHubRefused) || errors.Is(err, ErrClientKeyRejected) || errors.Is(err, ErrHubKeyChanged) {
 		return false
 	}
 	return errors.Is(err, ErrConnection) || errors.Is(err, ErrTimeout)

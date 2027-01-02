@@ -1,5 +1,17 @@
 # Suggestions
 
+## Stop `HubSession.Run` on the other two TLS refusals
+
+- **Problem:** HTTPS polling (`requireTLSEndpoint`, `transport.go`) and MQTT (`transport_mqtt.go`) refuse an endpoint without TLS with a plain `ErrConnection`, so `HubSession.Run` dials it again without end. The `ws://` refusal has `ErrCleartextRefused` and ends `Run` at once.
+- **Proposal:** return a kind of `ErrCleartextRefused` there too, once the other SDKs agree on the rule. These two have no `AllowCleartext`, so their message must not offer it.
+- **Impact:** low effort per SDK; a wrong endpoint is reported once instead of retried in silence.
+
+## A typed page for `ListClients`
+
+- **Problem:** `ListClients` returns `map[string]any`, because the Python reference returns the raw body and names none of its fields. Callers pick the list and the next cursor out by hand.
+- **Proposal:** once the reference (or the API contract) names the fields, add a `ClientList` struct with JSON tags beside the raw call, as `AnnouncementList` did for announcements.
+- **Impact:** low effort; blocked on the reference, not on this SDK.
+
 ## `ai_disclosure`, notifications and fleet devices
 
 - **Problem:** the API sends `ai_disclosure` on sign-in token answers (contract 14) and has `/v1/notifications` and `/v1/fleet/devices`. No SDK covers them, the reference included (2026-12-14 audit).

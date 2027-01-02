@@ -3,14 +3,16 @@
 | Item | Value |
 | :--- | :--- |
 | Module | `github.com/thalovant/thalovant-go-sdk` (package `thalovant`) |
-| Version | 0.17.4 (`VERSION` and `const Version` in `version.go`, kept equal by `TestVersionMatchesVersionFile`; the Auto Release workflow bumps both for a patch release) |
+| Version | 0.17.20 (`VERSION` and `const Version` in `version.go`, kept equal by `TestVersionMatchesVersionFile`; the Auto Release workflow bumps both for a patch release) |
 | Go | 1.26.9 or newer (`go.mod`) |
 | Data-plane entry points | `NewClient`, `NewClientFromConfig`, `Client.Ask`, `Client.Intents`, `HubSession` |
-| Control-plane entry points | `NewControlPlane`, `NewDefaultControlPlane`, methods on `*ControlPlane` (`control.go`, `hub_skills.go`, `chat_apps.go`, `browser_login.go`) |
+| Control-plane entry points | `NewControlPlane`, `NewDefaultControlPlane`, methods on `*ControlPlane` (`control.go`, `connections.go`, `hub_skills.go`, `chat_apps.go`, `browser_login.go`) |
 | Sign-in entry points | `InteractiveLogin` (chooser), `BrowserLogin` (browser, PKCE on a loopback redirect), `LoginWithBrowser` (device login, unchanged), `BeginDeviceLogin`/`PollDeviceLogin`, `RevokeAPIToken` |
-| Errors | `*APIError` (`StatusCode`, `Code`, `ProblemDetail`, `Problem`, `Fields`, `RetryAfter`); `ErrAPI`, `ErrAuth`, `ErrPlan`, `ErrRateLimited` (429), `ErrAPIUnreachable` (`errors.go`) |
+| Errors | `*APIError` (`StatusCode`, `Code`, `ProblemDetail`, `Problem`, `Fields`, `RetryAfter`); `ErrAPI`, `ErrAuth`, `ErrPlan`, `ErrRateLimited` (429), `ErrAPIUnreachable`; `ErrCleartextRefused` (kind of `ErrConnection`) (`errors.go`) |
 | API error reading (0.17.9) | `ProblemDetail`: body `detail`, else object `detail`'s `detail`, else body `message`, else object `detail`'s `message`; `Fields`: a top `fields` list wins even empty; intercom routes (`/v1/hubs/{id}/intercom...`) drop `input`/`ctx` at any depth from the body (`apiErrorForRoute`); an unreachable API keeps no cause |
 | Printing an `*APIError` | every `fmt` verb prints `Error()` (`%#v`: `GoString`); `json.Marshal` writes a 422's echoed `input`/`ctx` as `[omitted]` (0.17.7); `Problem` keeps the whole body |
+| Cleartext WebSocket | `ws://` is refused unless the host is `localhost`, in `127.0.0.0/8` or `::1` (not `::ffff:127.0.0.1`): `ErrCleartextRefused`, a kind of `ErrConnection`, "refusing ws:// to <host>: ...", before any dial; `HubSession.Run` returns it at once, a question does not wait (`authorizedWSSURL`, `isLoopbackHost`, `transport_wss.go`). Opt in: `WSSTransport.AllowCleartext`, `ClientOptions.AllowCleartext` (bool, default false). `wss://` unchanged. Python: `allow_cleartext`. Tests: `wss_cleartext_test.go` |
+| Connections of an account | `ControlPlane.ListClients(ctx, ClientListOptions{HubID, Limit, Cursor, OwnerID, IncludeSpec *bool}) (map[string]any, error)` -> `GET /v1/clients?limit=100[&hub_id=][&cursor=][&owner_id=][&include_spec=false]`, bearer token; raw JSON object, no typed page (`connections.go`; Python `list_clients`). Also `GetClient`, `DeleteClient`. Tests: `list_clients_test.go` |
 | Who is signed in | `ControlPlane.GetProfile(ctx)` -> `GET /v1/users/profile` (0.17.7) |
 | Parity audit | 2026-12-14: every capability acknowledged against `e1c20e173380`; report `SmartGic/audit/SDK_PARITY_2026-12-14.md` |
 | Ask outcomes | `ErrNoReply` (hub finished with nothing said; kind of `ErrTimeout`, `HubSession` keeps the link), plain `ErrTimeout` (hub never finished, no speech and no failure event), `*UnansweredError`, `*PolicyDeniedError` |

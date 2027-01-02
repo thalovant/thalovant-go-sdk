@@ -443,7 +443,8 @@ func (s *HubSession) Connected() bool {
 // none. A link the session already holds is kept. A new one must stay up for
 // the settle window (WithSettle); a hub that closes it inside the window with
 // no status, 1000, 1005 or 1008 has refused the credentials, which is
-// ErrHubRefused (always with ErrConnection). Any other failure is
+// ErrHubRefused (always with ErrConnection). A ws:// endpoint this SDK will not
+// dial is ErrCleartextRefused, a kind of ErrConnection. Any other failure is
 // ErrConnection or ErrTimeout.
 func (s *HubSession) Connect(ctx context.Context) error {
 	if err := s.acquire(ctx); err != nil {
@@ -531,9 +532,10 @@ func (s *HubSession) closedEarly(client HubSessionClient) error {
 // new connection is refused until its hub admits it, and then Run returns the
 // refusal (ErrHubRefused); a hub whose key changed ends Run at once with that
 // error (ErrHubKeyChanged), since retrying cannot change it, and so does a hub
-// that refused this client's own key (ErrClientKeyRejected). A held link is
-// looked at continually. Run returns nil once the session is closed, and
-// ctx's error when ctx ends first.
+// that refused this client's own key (ErrClientKeyRejected). A ws:// endpoint
+// this SDK will not dial ends Run at once too (ErrCleartextRefused). A held
+// link is looked at continually. Run returns nil once the session is closed,
+// and ctx's error when ctx ends first.
 //
 // When the computer has slept or changed network, a held link is replaced at
 // once, but not under a question; and with no link, Run dials at once and
@@ -586,6 +588,11 @@ func (s *HubSession) runWatching(ctx context.Context, moves *moves) error {
 			return nil
 		case err != nil && ctx.Err() != nil:
 			return ctx.Err()
+		case errors.Is(err, ErrCleartextRefused):
+			// Nothing was dialled, and no wait changes a setting. It is not
+			// one of the supervisor's outcomes, which are about the hub and
+			// the network.
+			return err
 		}
 		decision := supervisor.After(linkOutcome(err), time.Now())
 		switch decision.Action {
