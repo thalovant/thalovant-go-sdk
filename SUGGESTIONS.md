@@ -1,5 +1,17 @@
 # Suggestions
 
+## Stop `HubSession.Run` on a refused `ws://` link
+
+- **Problem:** the cleartext refusal (`authorizedWSSURL`, `transport_wss.go`) is a plain `ErrConnection`, so `linkOutcome` (`session.go`) reads it as a failed link and `Run` dials it again without end. Only the message tells it apart.
+- **Proposal:** a sentinel in the `ErrConnection` family (`ErrCleartextRefused`), and a give-up outcome for it in `LinkSupervisor`. The supervisor's rules are shared vectors, so it starts in the Python reference.
+- **Impact:** low effort per SDK; a wrong endpoint is reported once instead of retried in silence.
+
+## A typed page for `ListClients`
+
+- **Problem:** `ListClients` returns `map[string]any`, because the Python reference returns the raw body and names none of its fields. Callers pick the list and the next cursor out by hand.
+- **Proposal:** once the reference (or the API contract) names the fields, add a `ClientList` struct with JSON tags beside the raw call, as `AnnouncementList` did for announcements.
+- **Impact:** low effort; blocked on the reference, not on this SDK.
+
 ## `ai_disclosure`, notifications and fleet devices
 
 - **Problem:** the API sends `ai_disclosure` on sign-in token answers (contract 14) and has `/v1/notifications` and `/v1/fleet/devices`. No SDK covers them, the reference included (2026-12-14 audit).

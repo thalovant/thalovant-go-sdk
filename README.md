@@ -105,6 +105,16 @@ These topics have no counterpart on the documentation page, so a short version s
   question under way is done. In tests on one computer that took 1 to 3 seconds; a real network can
   take longer. A hub that is gone without a word is noticed within about half a minute (WebSocket).
   `Reply` goes out while a question waits.
+- **No `ws://` to another machine.** The access key is part of the WebSocket URL, so a `ws://`
+  endpoint is refused unless its host is `localhost`, in `127.0.0.0/8` or `::1`: `Connect` returns
+  `thalovant.ErrConnection` ("refusing ws:// to <host>: ...") and nothing is sent. Use `wss://`. On
+  a network you trust, set `WSSTransport.AllowCleartext`, or `ClientOptions{AllowCleartext: true}`
+  with `NewClientWithOptions`. `HubSession.Run` does not return this refusal, it keeps dialing:
+  try `Connect` once first. Nothing is resolved, so another name for this machine counts as remote.
+- **Listing connections.** `ListClients(ctx, thalovant.ClientListOptions{HubID: hubID})` is
+  `GET /v1/clients`. It returns the API's JSON object as a `map[string]any`, as `GetClient` does:
+  there is no typed page. `Limit` is 100 when not set; `Cursor`, `OwnerID` and `IncludeSpec`
+  (a `*bool`, false leaves each spec out) are sent only when set.
 - **Transport security.** `wss`, `https`, and `mqtt` perform the HiveMind v3 Noise handshake. The
   client key (`noise_key`) and pinned hub keys (`noise_pins.json`) live in `NoiseStateDir` when you
   set it; otherwise in the directory of the identity file the SDK read, or, for an identity that

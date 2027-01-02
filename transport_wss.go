@@ -12,6 +12,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -23,6 +24,14 @@ type WSSTransport struct {
 	streams   runtimeStreams
 	Identity  Identity
 	UserAgent string
+
+	// AllowCleartext lets Connect use a ws:// endpoint on a host that is not
+	// loopback. The hub access key travels in the URL query, so over ws://
+	// anyone on the path reads it: set this only on a network you trust.
+	// False, the default, refuses such an endpoint before anything is sent.
+	// localhost, 127.0.0.0/8 and ::1 take ws:// either way, and wss:// is
+	// never affected.
+	AllowCleartext bool
 
 	// NoiseStateDir overrides where the persistent static key and the server
 	// pin file live. Empty uses the directory of the file the identity was
@@ -192,7 +201,7 @@ func (t *WSSTransport) connectGeneration(ctx context.Context, generation uint64)
 	if t.Identity.Password == "" {
 		return fmt.Errorf("%w: the v3 Noise handshake needs the identity password", ErrIdentity)
 	}
-	endpointURL, err := authorizedWSSURL(endpoint, t.Authorization())
+	endpointURL, err := authorizedWSSURL(endpoint, t.Authorization(), t.AllowCleartext)
 	if err != nil {
 		return err
 	}
@@ -1006,7 +1015,12 @@ func stringSlice(raw any) []string {
 	return out
 }
 
-func authorizedWSSURL(endpoint string, authorization string) (string, error) {
+// authorizedWSSURL is the URL Connect dials: the endpoint with the access key
+// in its query, where the hub reads it. Over ws:// that query is readable on
+// the path, so ws:// is refused for any host but a loopback one unless
+// allowCleartext is set. The refusal names the host and nothing else of the
+// URL: never the key, the query or the userinfo.
+func authorizedWSSURL(endpoint string, authorization string, allowCleartext bool) (string, error) {
 	parsed, err := url.Parse(endpoint)
 	if err != nil {
 		return "", err
@@ -1014,10 +1028,28 @@ func authorizedWSSURL(endpoint string, authorization string) (string, error) {
 	if parsed.Scheme != "ws" && parsed.Scheme != "wss" {
 		return "", fmt.Errorf("%w: WSS endpoint must start with ws:// or wss://", ErrConnection)
 	}
+	if parsed.Scheme == "ws" && !allowCleartext && !isLoopbackHost(parsed.Hostname()) {
+		host := parsed.Hostname()
+		if host == "" {
+			host = "an endpoint with no host"
+		}
+		return "", fmt.Errorf("%w: refusing ws:// to %s: the access key would travel unencrypted; use wss://, or set AllowCleartext if you trust this network", ErrConnection, host)
+	}
 	query := parsed.Query()
 	query.Set("authorization", authorization)
 	parsed.RawQuery = query.Encode()
 	return parsed.String(), nil
+}
+
+// isLoopbackHost reports a literal loopback host: localhost, an address in
+// 127.0.0.0/8, or ::1. Nothing is resolved, so any other name counts as
+// remote even when it points at this machine.
+func isLoopbackHost(host string) bool {
+	if strings.EqualFold(host, "localhost") {
+		return true
+	}
+	address := net.ParseIP(host)
+	return address != nil && address.IsLoopback()
 }
 
 func helloHiveMessage(identity Identity, prefix string) HiveMessage {
