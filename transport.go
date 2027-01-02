@@ -772,7 +772,13 @@ func (t *HTTPTransport) request(ctx context.Context, method, path string, form u
 	if method == http.MethodPost {
 		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	}
-	resp, err := t.HTTPClient.Do(req)
+	// The URL holds the access key. Connect stored a copy of the client that
+	// follows no redirect, but HTTPClient is an exported field: a client
+	// assigned after Connect would bring its own redirect policy back. So the
+	// policy is set again on a copy for every request, as the control client
+	// does; the caller's client is not changed, and its transport, jar and
+	// timeout apply as before. The 3xx answer is then an error below.
+	resp, err := withoutRedirects(t.HTTPClient).Do(req)
 	if err != nil {
 		return nil, fmt.Errorf("%w: %v", ErrConnection, scrubTransportError(err))
 	}
@@ -814,6 +820,18 @@ func (t *HTTPTransport) request(ctx context.Context, method, path string, form u
 		}
 	}
 	return body, nil
+}
+
+// withoutRedirects returns a copy of client (http.DefaultClient for nil) that
+// hands a 3xx answer back instead of following it. The copy shares the
+// client's transport and jar; client itself keeps its CheckRedirect.
+func withoutRedirects(client *http.Client) *http.Client {
+	if client == nil {
+		client = http.DefaultClient
+	}
+	scoped := *client
+	scoped.CheckRedirect = func(_ *http.Request, _ []*http.Request) error { return http.ErrUseLastResponse }
+	return &scoped
 }
 
 func mapValue(raw any) map[string]any {

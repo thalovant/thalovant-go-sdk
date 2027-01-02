@@ -1,3 +1,22 @@
+## 2027-01-02 - Fixed: HTTPS polling followed a redirect on a client assigned after `Connect`
+
+Run on a pod of the test cluster (Go 1.26.9): the new tests pass, and fail on `main` at `7cce07a` in all 138 cases.
+
+Found, on `main` at `7cce07a`:
+
+- **A client swapped in after `Connect` brought redirects back.** `request` (`transport.go:775`) called `t.HTTPClient.Do(req)` on whatever the exported field held, and the request's URL carries the access key (`transport.go:767`). `connectAttempt` (`transport.go:237-253`) replaces the field with a copy that follows no redirect, once; a later assignment was not copied. On a 307 or 308 the client sent the same request, body included, to the address the answer named.
+
+Fixed:
+
+- `request` sends through `withoutRedirects` (`transport.go:781`, `transport.go:828`): a copy of the client, made for each request, that returns the 3xx. The answer is `ErrConnection` "HTTP <path> status <code>"; it names neither the key nor the new address. The caller's client is not changed. `http_redirect_test.go`.
+
+Still open:
+
+- **A `RoundTripper` that follows a redirect by itself** is the caller's code, below anything `http.Client` decides: the SDK cannot see it. None of the standard library's does.
+- **`HTTPTransport.HTTPClient` is read without a lock.** Assigning it while a request runs is a data race, as before.
+- **A client assigned after `Connect` with no cookie jar** loses the hub's replica-affinity cookie that `connectAttempt` arranges a jar for. Older than this change, not touched.
+- **Not run:** `-race`, Windows, macOS, a real hub.
+
 ## 2027-01-01 - Fixed: the access key went out unencrypted on `ws://`; `ListClients` was missing
 
 Nothing in this entry was compiled or run: this change was written on a machine that may not build. `gofmt -l` and the parity checker are the only tools that read it. The tests named below have never run.

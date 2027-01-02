@@ -1,3 +1,27 @@
+## 2027-01-02: HTTPS polling follows no redirect on a client assigned after `Connect`
+
+Why: every request of the HTTPS polling transport has the access key in its URL. `connectAttempt` (`transport.go`) stores a copy of the client that follows no redirect, but `HTTPTransport.HTTPClient` is an exported field, and `request` used whatever was in it: a client assigned after `Connect` followed redirects again.
+
+Caveats first: a hub address that redirects HTTPS polling stops working on every client; that is the point. Not run: `go test -race`, `govulncheck`, the fuzzer, Windows and macOS, a real hub. The pull request's CI has not run: GitHub Actions is off in this repository.
+
+Changed:
+
+- `transport.go`: `request` sends through `withoutRedirects(t.HTTPClient)` (new), a copy made for each request whose `CheckRedirect` returns `http.ErrUseLastResponse`. The 3xx answer is then the existing `ErrConnection` "HTTP <path> status <code>". A nil `HTTPClient` means `http.DefaultClient` instead of a panic. `connectAttempt` and `control.go` are unchanged.
+- `http_redirect_test.go` (new): a redirect to another host, to the same host without TLS and to the same host, for 301, 302, 303, 307 and 308, on a client with no redirect policy and on one whose policy allows every redirect, for each of the transport's requests; and on a live session whose client is swapped after `Connect`, for a send and a poll. The transport in these tests opens no connection. Each checks that the hub's address is asked once and nothing else, that the error names neither the key nor the new address, and that the caller's client is left as it was.
+- `contracts/sdk-parity.json`: new sha256 of `transport.go` wherever it is evidence, `http_redirect_test.go` added under `runtime` with a sentence in the reason, and the Python reference `8fffb9096b07` (thalovant-python-sdk#145) recorded: its release waits until every SDK has.
+- `CHANGELOG.md`, `QUICK_FACTS.md`, `FAQ.md`, `AUDIT.md`.
+
+Not changed: `VERSION`, `version.go`, `go.mod`.
+
+Verification, on a pod of the test cluster (Go 1.26.9, linux/amd64, `CGO_ENABLED=0`), nothing on a laptop:
+
+- `gofmt -l .` lists nothing; `go vet ./...` passes.
+- `go test -count=1 ./...`: passes on the final tree in 142.5 s: 1482 tests and subtests passed, none failed, one skipped (`TestNoiseInteropAgainstLiveHub`, which needs a real hub).
+- The two redirect tests against `transport.go` of `main` at `7cce07a`: all 138 cases fail (the redirect is followed).
+- `check-sdk-parity.py --workspace <dir> --consumer thalovant-go-sdk` with the Python SDK at `cc20a98`: "acceptance records verified"; without the new digest it answers "one reference behind; re-review and record 8fffb9096b07".
+
+Transparency Report: AI model Claude Fable 5.2 (Claude Code). Actions: read the code for the gap, wrote the change, the tests and these notes, and ran the tests on the cluster, at the owner's request. Oversight: reviewed through the pull request.
+
 ## 2027-01-02: a release waits for an approval
 
 Why: in the other SDKs the registry step asks the owner first. Here the tag itself is the release, so any merge that touches the library published a version with nobody asked.
