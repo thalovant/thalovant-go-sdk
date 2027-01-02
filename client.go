@@ -254,7 +254,8 @@ type ClientOptions struct {
 	// AllowCleartext lets the WSS transport use a ws:// endpoint on a host
 	// that is not loopback (WSSTransport.AllowCleartext). The access key is
 	// then readable on the path, so set it only on a network you trust.
-	// False, the default, refuses such an endpoint when the client connects.
+	// False, the default, refuses such an endpoint when the client connects
+	// (ErrCleartextRefused).
 	AllowCleartext bool
 }
 

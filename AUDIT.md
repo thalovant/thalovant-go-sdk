@@ -9,17 +9,20 @@ Found, on `main` at `c991fed`:
 
 Fixed:
 
-- `authorizedWSSURL` (`transport_wss.go:1023`) refuses `ws://` unless the host is `localhost`, in `127.0.0.0/8` or `::1` (`isLoopbackHost`, line 1047), before the key is added and before any dial. The error is `ErrConnection` and names the host only. `WSSTransport.AllowCleartext` (line 34) and `ClientOptions.AllowCleartext` (`client.go:258`) opt in. Tests: `wss_cleartext_test.go`.
+- `authorizedWSSURL` (`transport_wss.go:1025`) refuses `ws://` unless the host is `localhost`, in `127.0.0.0/8` or `::1` (`isLoopbackHost`, line 1050), before the key is added and before any dial. The error is `ErrCleartextRefused` (`errors.go`), a kind of `ErrConnection`, and names the host only. `WSSTransport.AllowCleartext` (line 36) and `ClientOptions.AllowCleartext` (`client.go:259`) opt in. Tests: `wss_cleartext_test.go`.
+- The refusal is not retried. `HubSession.Run` returns it at once (`runWatching`, `session.go:591`), before the supervisor is asked, so the shared rules (`testdata/link-keeping-vectors.json`) are untouched. A question does not wait for the link on it (`questionWorthWaitingFor`, `question.go`). `Healthcheck().LastError` names it. The first version of this change dialed it again without end.
+- `::ffff:127.0.0.1` is refused. The first version took it, because `net.ParseIP` reads it as `127.0.0.1`; the other SDKs refuse it.
 - `ControlPlane.ListClients` and `ClientListOptions` (`connections.go:207-242`), with the request of the Python SDK. Tests: `list_clients_test.go`.
 
 Still open:
 
-- **`HubSession.Run` keeps dialing a refused `ws://` link.** `linkOutcome` (`session.go`) reads any `ErrConnection` as a link that failed, and `LinkSupervisor.After` retries those without end. The refusal is a setting, not the network: `Run` should stop on it. Not changed here, because that rule is shared with the other SDKs (`testdata/link-keeping-vectors.json`). `Connect` returns the refusal.
+- **`HubSession.Run` still retries the two other TLS refusals.** HTTPS polling (`requireTLSEndpoint`, `transport.go:121`) and MQTT (`transport_mqtt.go:102`) refuse a link without TLS with a plain `ErrConnection`, which `linkOutcome` (`session.go`) reads as a failed link. Nothing is sent. See `SUGGESTIONS.md`.
+- **`Warm` and `Probe` do not report the refusal.** A program that calls `Probe` itself instead of `Run` gets no error from a failed dial, this one included. `Connect`, `Ask` and `Emit` return it.
 - **No typed page for `ListClients`.** It returns `map[string]any`. The Python SDK returns the raw body too and names none of its fields, so a struct would be a guess. The test body uses made-up field names on purpose.
 - **A limit of zero.** `Limit` 0 or less sends 100, as `ListHubs` does. The Python SDK sends whatever it is given.
-- **A bad endpoint is quoted whole.** When the endpoint does not parse, `authorizedWSSURL` returns the parser's error (`transport_wss.go:1026`), which quotes the endpoint, a password written in it included. It ends up in `Healthcheck().LastError`. The access key is not in it. Older than this change, not touched.
+- **A bad endpoint is quoted whole.** When the endpoint does not parse, `authorizedWSSURL` returns the parser's error (`transport_wss.go:1028`), which quotes the endpoint, a password written in it included. It ends up in `Healthcheck().LastError`. The access key is not in it. Older than this change, not touched.
 - **`localhost` is trusted by name.** A machine whose `localhost` points elsewhere sends the key there. Other names are never resolved.
-- **The Python SDK's rule is not merged yet** (`allow_cleartext`). The two were written at the same time and not compared case by case, and the parity record holds no digest for it.
+- **The Python SDK's rule is not merged yet** (`allow_cleartext`). The loopback rule was read against the unpublished Python and .NET code and is the same. The parity record holds no digest for it.
 - **The documentation site** (`docs.thalovant.com`, Go SDK page) does not mention either change yet.
 
 ## 2026-12-26 - Fixed: a hub that is gone without a word kept its link

@@ -24,6 +24,7 @@ func TestCleartextWebSocketIsRefusedOffLoopback(t *testing.T) {
 		"WS://Hub.Example:5678":                     "Hub.Example",
 		"ws://192.0.2.10:5678":                      "192.0.2.10",
 		"ws://[2001:db8::1]:5678":                   "2001:db8::1",
+		"ws://[::ffff:127.0.0.1]:5678":              "::ffff:127.0.0.1",
 		"ws://128.0.0.1":                            "128.0.0.1",
 		"ws://localhost.example":                    "localhost.example",
 		"ws://127.0.0.1.example":                    "127.0.0.1.example",
@@ -33,7 +34,7 @@ func TestCleartextWebSocketIsRefusedOffLoopback(t *testing.T) {
 		"ws://hub.example/ws?ticket=endpoint-query": "hub.example",
 	} {
 		got, err := authorizedWSSURL(endpoint, authorization, false)
-		if got != "" || !errors.Is(err, ErrConnection) {
+		if got != "" || !errors.Is(err, ErrCleartextRefused) || !errors.Is(err, ErrConnection) {
 			t.Fatalf("%s: got %q, %v; want a refusal", endpoint, got, err)
 		}
 		want := ErrConnection.Error() + ": refusing ws:// to " + host + cleartextRefusal
@@ -45,6 +46,16 @@ func TestCleartextWebSocketIsRefusedOffLoopback(t *testing.T) {
 				t.Fatalf("%s: the refusal carries %q", endpoint, private)
 			}
 		}
+	}
+}
+
+func TestAnotherBadEndpointIsNotACleartextRefusal(t *testing.T) {
+	_, err := authorizedWSSURL("https://hub.example/ws", "synthetic-authorization", false)
+	if !errors.Is(err, ErrConnection) || errors.Is(err, ErrCleartextRefused) {
+		t.Fatalf("got %v, want a plain connection error", err)
+	}
+	if errors.Is(ErrConnection, ErrCleartextRefused) {
+		t.Fatal("every connection error reads as a cleartext refusal")
 	}
 }
 
@@ -103,7 +114,9 @@ func TestLoopbackHostsAreLiteral(t *testing.T) {
 		"LocalHost":        true,
 		"127.0.0.1":        true,
 		"127.1.2.3":        true,
+		"127.255.255.255":  true,
 		"::1":              true,
+		"0:0:0:0:0:0:0:1":  true,
 		"":                 false,
 		"localhost.":       false,
 		"localhost.local":  false,
@@ -111,6 +124,11 @@ func TestLoopbackHostsAreLiteral(t *testing.T) {
 		"128.0.0.1":        false,
 		"127.1":            false,
 		"2130706433":       false,
+		"::ffff:127.0.0.1": false,
+		"::FFFF:127.0.0.1": false,
+		"::ffff:7f00:1":    false,
+		"::127.0.0.1":      false,
+		"::1%lo":           false,
 		"::2":              false,
 		"::":               false,
 		"hub.example":      false,
@@ -148,7 +166,7 @@ func TestConnectRefusesCleartextBeforeDialing(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	err := transport.Connect(ctx)
-	if !errors.Is(err, ErrConnection) || !strings.Contains(err.Error(), "refusing ws:// to hub.example"+cleartextRefusal) {
+	if !errors.Is(err, ErrCleartextRefused) || !strings.Contains(err.Error(), "refusing ws:// to hub.example"+cleartextRefusal) {
 		t.Fatalf("Connect = %v, want the cleartext refusal", err)
 	}
 	if dials.Load() != 0 {
@@ -210,6 +228,129 @@ func TestClientOptionsCarryAllowCleartext(t *testing.T) {
 		}
 		if transport.AllowCleartext != allow {
 			t.Fatalf("AllowCleartext = %v, want %v", transport.AllowCleartext, allow)
+		}
+	}
+}
+
+// cleartextSession is a session whose every attempt is a client on transport,
+// and the count of those attempts.
+func cleartextSession(t *testing.T, transport *WSSTransport, policy HubSessionPolicy) (*HubSession, *atomic.Int32) {
+	t.Helper()
+	attempts := &atomic.Int32{}
+	session, err := NewHubSession(func(ctx context.Context) (HubSessionClient, error) {
+		attempts.Add(1)
+		client := &Client{Identity: transport.Identity, Transport: transport, ConnectTimeout: 5 * time.Second}
+		if err := client.Connect(ctx); err != nil {
+			_ = client.Close(context.Background())
+			return nil, err
+		}
+		return client, nil
+	}, policy, WithSettle(0))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return session, attempts
+}
+
+func TestRunReturnsACleartextRefusalAtOnce(t *testing.T) {
+	transport, dials, accessKey := cleartextTransport("ws://hub.example:5678/ws")
+	session, attempts := cleartextSession(t, transport, quickPolicy())
+	defer session.Close(context.Background())
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	err := session.Run(ctx)
+	if !errors.Is(err, ErrCleartextRefused) || !errors.Is(err, ErrConnection) {
+		t.Fatalf("Run = %v, want the cleartext refusal", err)
+	}
+	if !strings.Contains(err.Error(), "refusing ws:// to hub.example"+cleartextRefusal) || strings.Contains(err.Error(), accessKey) {
+		t.Fatalf("Run's error reads %q", err)
+	}
+	if attempts.Load() != 1 || dials.Load() != 0 {
+		t.Fatalf("%d attempts and %d dials, want one attempt and no dial", attempts.Load(), dials.Load())
+	}
+}
+
+func TestRunStillRetriesAnAllowedCleartextLinkThatFails(t *testing.T) {
+	transport, dials, _ := cleartextTransport("ws://hub.example:5678/ws")
+	transport.AllowCleartext = true
+	session, _ := cleartextSession(t, transport, quickPolicy())
+	ran := make(chan error, 1)
+	go func() { ran <- session.Run(context.Background()) }()
+	waitFor(t, func() bool { return dials.Load() >= 3 })
+	if err := session.Close(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case err := <-ran:
+		if err != nil {
+			t.Fatalf("Run on a closed session = %v", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("Run did not return after Close")
+	}
+}
+
+// Both had a link before, which is when a question waits for one.
+func TestAQuestionDoesNotWaitOnACleartextRefusal(t *testing.T) {
+	t.Run("client", func(t *testing.T) {
+		transport, dials, _ := cleartextTransport("ws://hub.example:5678/ws")
+		client := &Client{Identity: transport.Identity, Transport: transport, ConnectTimeout: 5 * time.Second}
+		client.proveLink()
+		began := time.Now()
+		_, err := client.AskWithOptions(context.Background(), "turn on the lamp", quickAsk)
+		if !errors.Is(err, ErrCleartextRefused) || time.Since(began) > 2*time.Second {
+			t.Fatalf("took %v (%v), want the refusal at once", time.Since(began), err)
+		}
+		if dials.Load() != 0 {
+			t.Fatalf("a refused endpoint was dialed %d times", dials.Load())
+		}
+	})
+	t.Run("session", func(t *testing.T) {
+		transport, dials, _ := cleartextTransport("ws://hub.example:5678/ws")
+		first := &linkFixture{}
+		attempts := 0
+		session, err := NewHubSession(func(ctx context.Context) (HubSessionClient, error) {
+			if attempts++; attempts == 1 {
+				return first, nil
+			}
+			return nil, transport.Connect(ctx)
+		}, quickPolicy(), WithSettle(0))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer session.Close(context.Background())
+		if _, err := session.Ask(context.Background(), "first", quickAsk); err != nil {
+			t.Fatal(err)
+		}
+		first.kill()
+		began := time.Now()
+		_, err = session.Ask(context.Background(), "second", quickAsk)
+		if !errors.Is(err, ErrCleartextRefused) || time.Since(began) > 2*time.Second {
+			t.Fatalf("took %v (%v), want the refusal at once", time.Since(began), err)
+		}
+		if attempts != 2 || dials.Load() != 0 {
+			t.Fatalf("%d attempts and %d dials, want two attempts and no dial", attempts, dials.Load())
+		}
+	})
+}
+
+func TestHealthNamesTheCleartextRefusal(t *testing.T) {
+	transport, _, accessKey := cleartextTransport("ws://hub.example:5678/ws")
+	client := &Client{Identity: transport.Identity, Transport: transport, ConnectTimeout: 5 * time.Second}
+	if err := client.Connect(context.Background()); !errors.Is(err, ErrCleartextRefused) {
+		t.Fatalf("Connect = %v, want the cleartext refusal", err)
+	}
+	// The error of HealthcheckContext is for a hub that refused; no hub was asked.
+	health, err := client.HealthcheckContext(context.Background())
+	if err != nil {
+		t.Fatalf("HealthcheckContext = %v", err)
+	}
+	if health.Connected || health.HandshakeComplete {
+		t.Fatalf("health after a refusal: %+v", health)
+	}
+	for _, reason := range []string{health.LastError, health.Connection.LastError} {
+		if !strings.Contains(reason, "refusing ws:// to hub.example"+cleartextRefusal) || strings.Contains(reason, accessKey) {
+			t.Fatalf("the health's reason reads %q", reason)
 		}
 	}
 }

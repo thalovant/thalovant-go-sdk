@@ -186,6 +186,14 @@ var (
 	// Run returns it at once. errors.As reaches the *ClientKeyRejectedError,
 	// which names the key folders.
 	ErrClientKeyRejected = fmt.Errorf("%w: the hub refused this client's Noise key", ErrHubRefused)
+	// ErrCleartextRefused reports a ws:// hub endpoint this SDK will not dial:
+	// its host is not loopback, and the access key in the URL would travel
+	// unencrypted. Nothing was sent. It is a kind of ErrConnection, so
+	// errors.Is(err, ErrConnection) holds too, but it is a setting and not the
+	// network: a HubSession's Run returns it at once, and a question does not
+	// wait for the link. Use a wss:// endpoint, or set AllowCleartext
+	// (WSSTransport, ClientOptions) on a network you trust.
+	ErrCleartextRefused = fmt.Errorf("%w: refusing ws://", ErrConnection)
 	// ErrAPIUnreachable reports a control-plane request that never got an
 	// answer: DNS, the connection, TLS, a proxy. It always travels with ErrAPI
 	// and ErrConnection, and it says nothing about what the API would have

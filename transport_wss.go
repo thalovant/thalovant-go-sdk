@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"net"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"strings"
 	"sync"
@@ -28,7 +29,8 @@ type WSSTransport struct {
 	// AllowCleartext lets Connect use a ws:// endpoint on a host that is not
 	// loopback. The hub access key travels in the URL query, so over ws://
 	// anyone on the path reads it: set this only on a network you trust.
-	// False, the default, refuses such an endpoint before anything is sent.
+	// False, the default, refuses such an endpoint before anything is sent
+	// (ErrCleartextRefused).
 	// localhost, 127.0.0.0/8 and ::1 take ws:// either way, and wss:// is
 	// never affected.
 	AllowCleartext bool
@@ -1018,8 +1020,8 @@ func stringSlice(raw any) []string {
 // authorizedWSSURL is the URL Connect dials: the endpoint with the access key
 // in its query, where the hub reads it. Over ws:// that query is readable on
 // the path, so ws:// is refused for any host but a loopback one unless
-// allowCleartext is set. The refusal names the host and nothing else of the
-// URL: never the key, the query or the userinfo.
+// allowCleartext is set. The refusal (ErrCleartextRefused) names the host and
+// nothing else of the URL: never the key, the query or the userinfo.
 func authorizedWSSURL(endpoint string, authorization string, allowCleartext bool) (string, error) {
 	parsed, err := url.Parse(endpoint)
 	if err != nil {
@@ -1033,7 +1035,7 @@ func authorizedWSSURL(endpoint string, authorization string, allowCleartext bool
 		if host == "" {
 			host = "an endpoint with no host"
 		}
-		return "", fmt.Errorf("%w: refusing ws:// to %s: the access key would travel unencrypted; use wss://, or set AllowCleartext if you trust this network", ErrConnection, host)
+		return "", fmt.Errorf("%w to %s: the access key would travel unencrypted; use wss://, or set AllowCleartext if you trust this network", ErrCleartextRefused, host)
 	}
 	query := parsed.Query()
 	query.Set("authorization", authorization)
@@ -1041,15 +1043,23 @@ func authorizedWSSURL(endpoint string, authorization string, allowCleartext bool
 	return parsed.String(), nil
 }
 
-// isLoopbackHost reports a literal loopback host: localhost, an address in
-// 127.0.0.0/8, or ::1. Nothing is resolved, so any other name counts as
-// remote even when it points at this machine.
+// isLoopbackHost reports a literal loopback host: localhost in any case, an
+// IPv4 address in 127.0.0.0/8, or ::1. Nothing is resolved, so any other name
+// counts as remote even when it points at this machine. So does an IPv4
+// address written as IPv6 (::ffff:127.0.0.1), as in the other SDKs.
 func isLoopbackHost(host string) bool {
 	if strings.EqualFold(host, "localhost") {
 		return true
 	}
-	address := net.ParseIP(host)
-	return address != nil && address.IsLoopback()
+	// netip and not net.ParseIP, which reads ::ffff:127.0.0.1 as 127.0.0.1.
+	address, err := netip.ParseAddr(host)
+	if err != nil {
+		return false
+	}
+	if address.Is4() {
+		return address.IsLoopback()
+	}
+	return address == netip.IPv6Loopback()
 }
 
 func helloHiveMessage(identity Identity, prefix string) HiveMessage {

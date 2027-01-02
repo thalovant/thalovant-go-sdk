@@ -1,9 +1,9 @@
 # Suggestions
 
-## Stop `HubSession.Run` on a refused `ws://` link
+## Stop `HubSession.Run` on the other two TLS refusals
 
-- **Problem:** the cleartext refusal (`authorizedWSSURL`, `transport_wss.go`) is a plain `ErrConnection`, so `linkOutcome` (`session.go`) reads it as a failed link and `Run` dials it again without end. Only the message tells it apart.
-- **Proposal:** a sentinel in the `ErrConnection` family (`ErrCleartextRefused`), and a give-up outcome for it in `LinkSupervisor`. The supervisor's rules are shared vectors, so it starts in the Python reference.
+- **Problem:** HTTPS polling (`requireTLSEndpoint`, `transport.go`) and MQTT (`transport_mqtt.go`) refuse an endpoint without TLS with a plain `ErrConnection`, so `HubSession.Run` dials it again without end. The `ws://` refusal has `ErrCleartextRefused` and ends `Run` at once.
+- **Proposal:** return a kind of `ErrCleartextRefused` there too, once the other SDKs agree on the rule. These two have no `AllowCleartext`, so their message must not offer it.
 - **Impact:** low effort per SDK; a wrong endpoint is reported once instead of retried in silence.
 
 ## A typed page for `ListClients`

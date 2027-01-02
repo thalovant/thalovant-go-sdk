@@ -6,14 +6,15 @@
 
 What may break for you:
 
-- A WebSocket endpoint that starts with `ws://` and whose host is not `localhost`, in `127.0.0.0/8` or `::1` no longer connects. The access key is part of the URL, so on `ws://` anyone on the path could read it. `Connect` returns `ErrConnection` before anything is sent: "refusing ws:// to <host>: the access key would travel unencrypted; use wss://, or set AllowCleartext if you trust this network".
+- A WebSocket endpoint that starts with `ws://` and whose host is not `localhost`, in `127.0.0.0/8` or `::1` no longer connects. The access key is part of the URL, so on `ws://` anyone on the path could read it. `Connect` returns `ErrCleartextRefused`, a kind of `ErrConnection`, before anything is sent: "refusing ws:// to <host>: the access key would travel unencrypted; use wss://, or set AllowCleartext if you trust this network".
 - Use a `wss://` endpoint. On a network you trust, set `WSSTransport.AllowCleartext`, or `ClientOptions.AllowCleartext` with `NewClientWithOptions`. `NewClientFromFile`, `NewClientFromEnv` and `NewClientFromConfig` take no `ClientOptions`: after them, set the field on `client.Transport.(*thalovant.WSSTransport)`.
-- `HubSession.Run` reads the refusal as a link that failed and dials again without end; it does not return it. `HubSession.Connect` and `Client.Connect` do. See `AUDIT.md`.
-- A name that points at this machine but is not `localhost` counts as remote: nothing is resolved.
+- `HubSession.Run` returns the refusal at once instead of dialing again, and a question does not wait for the link: handle the error `Run` returns.
+- A name that points at this machine but is not `localhost` counts as remote: nothing is resolved. So does `::ffff:127.0.0.1`.
 - `wss://` is unchanged. HTTPS polling and MQTT already refused a link without TLS.
 
 New:
 
+- `ErrCleartextRefused` tells this refusal from a link that failed. `errors.Is(err, ErrConnection)` stays true.
 - `ControlPlane.ListClients(ctx, ClientListOptions)` is the Python SDK's `list_clients`: `GET /v1/clients` with `limit` (100 when not set), and `hub_id`, `cursor`, `owner_id` and `include_spec=false` when asked. It returns the API's JSON object as it is, like `GetClient`. The Python SDK names no field of that answer, so there is no typed page yet.
 
 Tests: `wss_cleartext_test.go`, `list_clients_test.go`. They were written on a machine that may not compile: their first run is the pull request's CI.

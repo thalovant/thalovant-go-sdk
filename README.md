@@ -100,17 +100,18 @@ These topics have no counterpart on the documentation page, so a short version s
   `thalovant.ErrNoReply`. It is a kind of `ErrTimeout`, so check `errors.Is(err, thalovant.ErrNoReply)`
   first. A `HubSession` keeps its link on it.
 - **Staying connected.** `HubSession.Run(ctx)` keeps a link until `Close`. It returns earlier when
-  `ctx` ends, when the hub's key changed, and when the hub refuses this client for good: handle its
-  error. After a sleep of more than about 20 seconds or on a new network it replaces the link, once a
-  question under way is done. In tests on one computer that took 1 to 3 seconds; a real network can
-  take longer. A hub that is gone without a word is noticed within about half a minute (WebSocket).
+  `ctx` ends, when the hub's key changed, when the hub refuses this client for good, and when the
+  endpoint is a `ws://` one the SDK will not dial: handle its error. After a sleep of more than about
+  20 seconds or on a new network it replaces the link, once a question under way is done. In tests on
+  one computer that took 1 to 3 seconds; a real network can take longer. A hub that is gone without a
+  word is noticed within about half a minute (WebSocket).
   `Reply` goes out while a question waits.
 - **No `ws://` to another machine.** The access key is part of the WebSocket URL, so a `ws://`
   endpoint is refused unless its host is `localhost`, in `127.0.0.0/8` or `::1`: `Connect` returns
-  `thalovant.ErrConnection` ("refusing ws:// to <host>: ...") and nothing is sent. Use `wss://`. On
-  a network you trust, set `WSSTransport.AllowCleartext`, or `ClientOptions{AllowCleartext: true}`
-  with `NewClientWithOptions`. `HubSession.Run` does not return this refusal, it keeps dialing:
-  try `Connect` once first. Nothing is resolved, so another name for this machine counts as remote.
+  `thalovant.ErrCleartextRefused` ("refusing ws:// to <host>: ..."), a kind of `ErrConnection`, and
+  nothing is sent. `HubSession.Run` returns it at once. Use `wss://`. On a network you trust, set
+  `WSSTransport.AllowCleartext`, or `ClientOptions{AllowCleartext: true}` with `NewClientWithOptions`.
+  Nothing is resolved, so another name for this machine counts as remote.
 - **Listing connections.** `ListClients(ctx, thalovant.ClientListOptions{HubID: hubID})` is
   `GET /v1/clients`. It returns the API's JSON object as a `map[string]any`, as `GetClient` does:
   there is no typed page. `Limit` is 100 when not set; `Cursor`, `OwnerID` and `IncludeSpec`

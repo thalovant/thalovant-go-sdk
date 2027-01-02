@@ -390,7 +390,7 @@ func TestSessionQuestionWaitsForALinkThatComesBack(t *testing.T) {
 }
 
 func TestQuestionIsNotWaitedForOnARefusal(t *testing.T) {
-	for _, err := range []error{ErrHubRefused, ErrClientKeyRejected, ErrHubKeyChanged, context.Canceled} {
+	for _, err := range []error{ErrCleartextRefused, ErrHubRefused, ErrClientKeyRejected, ErrHubKeyChanged, context.Canceled} {
 		if questionWorthWaitingFor(errors.Join(ErrConnection, err)) && !errors.Is(err, context.Canceled) {
 			t.Errorf("%v would be waited for", err)
 		}
