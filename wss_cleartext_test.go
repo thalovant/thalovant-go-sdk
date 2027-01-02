@@ -4,11 +4,14 @@ import (
 	"context"
 	"errors"
 	"net"
+	"net/http"
 	"net/url"
 	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/gorilla/websocket"
 )
 
 // The hub access key rides in the WebSocket URL's query. Over ws:// anyone on
@@ -351,6 +354,45 @@ func TestHealthNamesTheCleartextRefusal(t *testing.T) {
 	for _, reason := range []string{health.LastError, health.Connection.LastError} {
 		if !strings.Contains(reason, "refusing ws:// to hub.example"+cleartextRefusal) || strings.Contains(reason, accessKey) {
 			t.Fatalf("the health's reason reads %q", reason)
+		}
+	}
+}
+
+// ws:// to this machine is allowed because the key does not leave it, so no
+// proxy may carry it. Go skips one for "localhost" in lower case only.
+func TestACleartextLoopbackLinkTakesNoProxy(t *testing.T) {
+	original := websocket.DefaultDialer
+	defer func() { websocket.DefaultDialer = original }()
+	asked := &atomic.Int32{}
+	proxied := *original
+	proxied.Proxy = func(*http.Request) (*url.URL, error) {
+		asked.Add(1)
+		return url.Parse("http://proxy.example:3128")
+	}
+	websocket.DefaultDialer = &proxied
+
+	for endpoint, want := range map[string]struct {
+		allow   bool
+		proxied bool
+	}{
+		"ws://LOCALHOST:5678/ws":   {proxied: false},
+		"ws://localhost:5678/ws":   {proxied: false},
+		"ws://127.0.0.1:5678/ws":   {proxied: false},
+		"ws://[::1]:5678/ws":       {proxied: false},
+		"ws://hub.example:5678/ws": {allow: true, proxied: true},
+		"wss://localhost:5678/ws":  {proxied: true},
+	} {
+		asked.Store(0)
+		transport, dials, _ := cleartextTransport(endpoint)
+		transport.AllowCleartext = want.allow
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		err := transport.Connect(ctx)
+		cancel()
+		if !errors.Is(err, ErrConnection) || dials.Load() == 0 {
+			t.Fatalf("%s: Connect = %v after %d dials, want the dial's own failure", endpoint, err, dials.Load())
+		}
+		if got := asked.Load() > 0; got != want.proxied {
+			t.Fatalf("%s: proxy used = %v, want %v", endpoint, got, want.proxied)
 		}
 	}
 }

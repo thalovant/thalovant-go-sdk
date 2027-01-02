@@ -208,6 +208,12 @@ func (t *WSSTransport) connectGeneration(ctx context.Context, generation uint64)
 		return err
 	}
 	dialer, watched := t.settleDialer()
+	if dialsLoopbackInClear(endpointURL) {
+		// ws:// to this machine is allowed because the key does not leave it. A
+		// proxy from the environment would carry it elsewhere, in clear: Go
+		// skips one for "localhost" in lower case only.
+		dialer.Proxy = nil
+	}
 	conn, response, err := dialer.DialContext(ctx, endpointURL, nil)
 	if err != nil {
 		if response != nil && response.Body != nil {
@@ -1060,6 +1066,12 @@ func isLoopbackHost(host string) bool {
 		return address.IsLoopback()
 	}
 	return address == netip.IPv6Loopback()
+}
+
+// dialsLoopbackInClear reports a ws:// URL to this machine.
+func dialsLoopbackInClear(endpoint string) bool {
+	parsed, err := url.Parse(endpoint)
+	return err == nil && parsed.Scheme == "ws" && isLoopbackHost(parsed.Hostname())
 }
 
 func helloHiveMessage(identity Identity, prefix string) HiveMessage {

@@ -11,6 +11,7 @@ What may break for you:
 - `HubSession.Run` returns the refusal at once instead of dialing again, and a question does not wait for the link: handle the error `Run` returns.
 - A name that points at this machine but is not `localhost` counts as remote: nothing is resolved. So does `::ffff:127.0.0.1`.
 - `wss://` is unchanged. HTTPS polling and MQTT already refused a link without TLS.
+- A `ws://` link to this machine never goes through a proxy named in the environment: the proxy would read the key.
 
 New:
 

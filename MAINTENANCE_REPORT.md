@@ -10,7 +10,8 @@ Changed:
 - `client.go`: `ClientOptions.AllowCleartext`, handed to the transport in `NewClientWithOptions`.
 - `connections.go`: `ClientListOptions`, `ControlPlane.ListClients` (`GET /v1/clients`).
 - Follow-up, same day, to match the other SDKs: `ErrCleartextRefused` (`errors.go`), returned at once by `HubSession.Run` (`session.go`) and not waited on by a question (`question.go`); `::ffff:127.0.0.1` is no longer loopback.
-- `wss_cleartext_test.go` (14 tests) and `list_clients_test.go` (4 tests), both new.
+- Review finding, same day: `HTTP_PROXY` could still carry `ws://LOCALHOST`. A cleartext loopback dial now takes no proxy (`dialsLoopbackInClear`, `transport_wss.go`).
+- `wss_cleartext_test.go` (15 tests) and `list_clients_test.go` (4 tests), both new.
 - `contracts/sdk-parity.json`: new sha256 of `client.go`, `connections.go`, `errors.go`, `question.go`, `session.go`, `transport_wss.go` and `question_over_a_dropped_link_test.go` wherever they are evidence; the two test files added under `runtime` and `connection-kinds`, with a sentence each in the reason. No reference digest added: the Python SDK's own change is recorded when it is published.
 - `CHANGELOG.md`, `README.md`, `QUICK_FACTS.md` (its version line said 0.17.4; `VERSION` is 0.17.20), `FAQ.md`, `AUDIT.md`, `SUGGESTIONS.md`.
 
