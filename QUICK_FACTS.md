@@ -3,11 +3,12 @@
 | Item | Value |
 | :--- | :--- |
 | Module | `github.com/thalovant/thalovant-go-sdk` (package `thalovant`) |
-| Version | 0.17.20 (`VERSION` and `const Version` in `version.go`, kept equal by `TestVersionMatchesVersionFile`; the Auto Release workflow bumps both for a patch release) |
+| Version | 0.17.21 (`VERSION` and `const Version` in `version.go`, kept equal by `TestVersionMatchesVersionFile`; the Auto Release workflow bumps both for a patch release) |
 | Go | 1.26.9 or newer (`go.mod`) |
 | Data-plane entry points | `NewClient`, `NewClientFromConfig`, `Client.Ask`, `Client.Intents`, `HubSession` |
 | Control-plane entry points | `NewControlPlane`, `NewDefaultControlPlane`, methods on `*ControlPlane` (`control.go`, `connections.go`, `hub_skills.go`, `chat_apps.go`, `browser_login.go`) |
 | Sign-in entry points | `InteractiveLogin` (chooser), `BrowserLogin` (browser, PKCE on a loopback redirect), `LoginWithBrowser` (device login, unchanged), `BeginDeviceLogin`/`PollDeviceLogin`, `RevokeAPIToken` |
+| Redirects | never followed: `withoutRedirects` (`transport.go`) for each HTTPS polling request, on any `HTTPClient`, also one assigned after `Connect`; `ControlPlane` the same (`control.go`); the WebSocket dialer and MQTT follow none. A 3xx is `ErrConnection` (hub) or `ErrAPI` (API), without the new address |
 | Errors | `*APIError` (`StatusCode`, `Code`, `ProblemDetail`, `Problem`, `Fields`, `RetryAfter`); `ErrAPI`, `ErrAuth`, `ErrPlan`, `ErrRateLimited` (429), `ErrAPIUnreachable`; `ErrCleartextRefused` (kind of `ErrConnection`) (`errors.go`) |
 | API error reading (0.17.9) | `ProblemDetail`: body `detail`, else object `detail`'s `detail`, else body `message`, else object `detail`'s `message`; `Fields`: a top `fields` list wins even empty; intercom routes (`/v1/hubs/{id}/intercom...`) drop `input`/`ctx` at any depth from the body (`apiErrorForRoute`); an unreachable API keeps no cause |
 | Printing an `*APIError` | every `fmt` verb prints `Error()` (`%#v`: `GoString`); `json.Marshal` writes a 422's echoed `input`/`ctx` as `[omitted]` (0.17.7); `Problem` keeps the whole body |
@@ -19,7 +20,7 @@
 | Sleep, new network | `HubSession.Run` replaces its link after a new network or a sleep of more than about 20 s (`moves.go`); measured on one computer: 1 to 3 s |
 | Calls of one session | one at a time; `HubSession.Reply` goes beside a question |
 | Validation | `test -z "$(gofmt -l .)"`, `go vet ./...`, `go test -race -count=1 ./...` |
-| Parity contract | `contracts/sdk-parity.json`, checked by the Python SDK's `scripts/check-sdk-parity.py --consumer thalovant-go-sdk`; reference digests accepted (latest `ebc9e9832711…`, a session follows a sleep and a new network): `8687c8429e28…` (connector-connections candidate), `57c7e71f6456…` and `6dfb3bb31ac7…` (browser-login final candidate, Python 39e31d8) |
+| Parity contract | `contracts/sdk-parity.json`, checked by the Python SDK's `scripts/check-sdk-parity.py --consumer thalovant-go-sdk`; reference digests accepted (latest `8fffb9096b07…`, a redirect refused on a session the caller supplies too, Python #145; before it `9204bba5f275…`, no `ws://` to another machine, and `ebc9e9832711…`, a session follows a sleep and a new network): `8687c8429e28…` (connector-connections candidate), `57c7e71f6456…` and `6dfb3bb31ac7…` (browser-login final candidate, Python 39e31d8) |
 | Conformance results | `contracts/conformance-results.json`, written by `THALOVANT_CONFORMANCE_OUT=contracts/conformance-results.json go test ./...` |
 
 ## Browser sign-in (`browser_login.go`, `loopback.go`)
