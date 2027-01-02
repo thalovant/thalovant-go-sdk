@@ -1,6 +1,6 @@
 ## 2027-01-02 - Fixed: HTTPS polling followed a redirect on a client assigned after `Connect`
 
-Run on a pod of the test cluster (Go 1.26.9): the new tests pass, and fail on `main` at `7cce07a` in all 138 cases.
+Run on a pod of the test cluster (Go 1.26.9): the new tests pass; the 138 cases of the first version fail on `main` at `7cce07a`, and the 46 cases with an address that cannot be parsed fail on the first version of this change.
 
 Found, on `main` at `7cce07a`:
 
@@ -9,6 +9,7 @@ Found, on `main` at `7cce07a`:
 Fixed:
 
 - `request` sends through `withoutRedirects` (`transport.go:781`, `transport.go:828`): a copy of the client, made for each request, that returns the 3xx. The answer is `ErrConnection` "HTTP <path> status <code>"; it names neither the key nor the new address. The caller's client is not changed. `http_redirect_test.go`.
+- **Review finding (CodeRabbit, pull request 126): a `Location` that cannot be parsed went into the error.** `net/http` parses `Location` before it asks `CheckRedirect`, and returns `failed to parse Location header "<value>"` for one it cannot parse. `scrubTransportError` cleans only the request's own URL, so `ErrConnection`, and with it `LastError`, held the whole value: the new address, and the access key when the answer repeated the request's query. Older than this change, on `connectAttempt`'s copy too. The copy now sends through `noLocation` (`transport.go`), which takes `Location` off a 3xx answer before `net/http` reads it: the answer is returned as it is and the error is the status, as for any other redirect. `ControlPlane` was not affected: it keeps nothing of a transport error (`control.go`, `apiUnreachableError`).
 
 Still open:
 

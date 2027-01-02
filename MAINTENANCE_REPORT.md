@@ -7,6 +7,7 @@ Caveats first: a hub address that redirects HTTPS polling stops working on every
 Changed:
 
 - `transport.go`: `request` sends through `withoutRedirects(t.HTTPClient)` (new), a copy made for each request whose `CheckRedirect` returns `http.ErrUseLastResponse`. The 3xx answer is then the existing `ErrConnection` "HTTP <path> status <code>". A nil `HTTPClient` means `http.DefaultClient` instead of a panic. `connectAttempt` and `control.go` are unchanged.
+- Review finding, same day (CodeRabbit, pull request 126), checked and fixed: a `Location` that `net/http` cannot parse was quoted whole in the error, before any redirect policy is asked, key included when the answer repeated the request's query. The copy now sends through `noLocation`, which takes `Location` off a 3xx answer, so the error is the status. The tests got a fourth target, an address that cannot be parsed and repeats the query, and check `LastError` too.
 - `http_redirect_test.go` (new): a redirect to another host, to the same host without TLS and to the same host, for 301, 302, 303, 307 and 308, on a client with no redirect policy and on one whose policy allows every redirect, for each of the transport's requests; and on a live session whose client is swapped after `Connect`, for a send and a poll. The transport in these tests opens no connection. Each checks that the hub's address is asked once and nothing else, that the error names neither the key nor the new address, and that the caller's client is left as it was.
 - `contracts/sdk-parity.json`: new sha256 of `transport.go` wherever it is evidence, `http_redirect_test.go` added under `runtime` with a sentence in the reason, and the Python reference `8fffb9096b07` (thalovant-python-sdk#145) recorded: its release waits until every SDK has.
 - `CHANGELOG.md`, `QUICK_FACTS.md`, `FAQ.md`, `AUDIT.md`.
@@ -16,8 +17,8 @@ Not changed: `VERSION`, `version.go`, `go.mod`.
 Verification, on a pod of the test cluster (Go 1.26.9, linux/amd64, `CGO_ENABLED=0`), nothing on a laptop:
 
 - `gofmt -l .` lists nothing; `go vet ./...` passes.
-- `go test -count=1 ./...`: passes on the final tree in 142.5 s: 1482 tests and subtests passed, none failed, one skipped (`TestNoiseInteropAgainstLiveHub`, which needs a real hub).
-- The two redirect tests against `transport.go` of `main` at `7cce07a`: all 138 cases fail (the redirect is followed).
+- `go test -count=1 ./...`: passes on the final tree in 143.8 s: 1528 tests and subtests passed, none failed, one skipped (`TestNoiseInteropAgainstLiveHub`, which needs a real hub).
+- The two redirect tests against `transport.go` of `main` at `7cce07a`: all 138 cases of the first version fail (the redirect is followed). Against the first version of this change (`d683d01`), the 46 cases with an address that cannot be parsed fail (the error quotes it) and the other 138 pass.
 - `check-sdk-parity.py --workspace <dir> --consumer thalovant-go-sdk` with the Python SDK at `cc20a98`: "acceptance records verified"; without the new digest it answers "one reference behind; re-review and record 8fffb9096b07".
 
 Transparency Report: AI model Claude Fable 5.2 (Claude Code). Actions: read the code for the gap, wrote the change, the tests and these notes, and ran the tests on the cluster, at the owner's request. Oversight: reviewed through the pull request.

@@ -7,6 +7,7 @@
 What may break for you:
 
 - A hub address that answers HTTPS polling with a redirect no longer works on any client. Every request of that transport has the access key in its URL. `Connect` already used a copy of your client that follows no redirect; a client assigned to `HTTPTransport.HTTPClient` afterwards was used as it was, with its own redirect policy. Now each request goes through such a copy. The call returns `ErrConnection` with the status ("HTTP /send_message status 307"), without the new address. Use the hub's own address.
+- A redirect whose `Location` cannot be parsed used to put that value into the error and into `LastError`, whole; it could repeat the access key. It is now the same `ErrConnection` with the status as any other redirect.
 - Your client is not changed: its `CheckRedirect` stays, and is not asked. Its transport, cookie jar and timeout apply as before.
 - `HTTPTransport.HTTPClient = nil` after `Connect` used to panic on the next request; it now means `http.DefaultClient`.
 - Unchanged: the WebSocket link and MQTT (neither follows a redirect), and the API client (`ControlPlane`), which already did this for every request.

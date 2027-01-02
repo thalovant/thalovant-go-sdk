@@ -66,11 +66,20 @@ func (h *redirectingHub) requests() []string {
 }
 
 // redirectTargets are where a redirect can point: another host, the same host
-// without TLS, and the same host.
+// without TLS, the same host, and an address net/http cannot parse that
+// repeats the request's query, key included. net/http puts such an address
+// into its error, whole, before it asks any redirect policy.
 var redirectTargets = []struct{ name, location, mark string }{
 	{"another host", "https://elsewhere.redirect.test/taken?from=hub", "elsewhere.redirect.test"},
 	{"the same host without TLS", "http://hub.redirect.test:8443/taken", "/taken"},
 	{"the same host", "/taken-on-the-same-host", "/taken-on-the-same-host"},
+	{"an address that cannot be parsed", "https://elsewhere.redirect.test/%zz?authorization={authorization}", "elsewhere.redirect.test"},
+}
+
+// redirectLocation is a target's address, with the query of the transport's
+// own requests where the target repeats it.
+func redirectLocation(location string, transport *HTTPTransport) string {
+	return strings.ReplaceAll(location, "{authorization}", url.QueryEscape(transport.Authorization()))
 }
 
 var redirectStatuses = []int{
@@ -129,11 +138,13 @@ func TestHTTPTransportFollowsNoRedirectOnAnyClient(t *testing.T) {
 				hub := &redirectingHub{status: status, location: target.location}
 				for name, build := range redirectClients(hub) {
 					t.Run(fmt.Sprintf("%d to %s, %s %s, %s", status, target.name, call.method, call.path, name), func(t *testing.T) {
-						hub.mu.Lock()
-						hub.seen = nil
-						hub.mu.Unlock()
 						client, asked := build()
 						transport := NewHTTPTransport(redirectTestIdentity(redirectTestHub))
+						location := redirectLocation(target.location, transport)
+						hub.mu.Lock()
+						hub.seen = nil
+						hub.location = location
+						hub.mu.Unlock()
 						// Assigned with no Connect before it: nothing has copied it.
 						transport.HTTPClient = client
 						form := url.Values{}
@@ -150,7 +161,7 @@ func TestHTTPTransportFollowsNoRedirectOnAnyClient(t *testing.T) {
 						if !strings.Contains(err.Error(), fmt.Sprintf("status %d", status)) {
 							t.Fatalf("the error does not say what the hub answered: %v", err)
 						}
-						requireNoSecretOrTarget(t, err, transport, target.location, target.mark)
+						requireNoSecretOrTarget(t, err, transport, location, target.mark)
 						seen := hub.requests()
 						if len(seen) != 1 || !strings.HasPrefix(seen[0], call.method+" "+transport.BaseURL()+call.path+"?") {
 							t.Fatalf("the hub's address is asked once and nothing else is: %q", seen)
@@ -193,7 +204,7 @@ func TestAClientAssignedAfterConnectFollowsNoRedirect(t *testing.T) {
 					if !transport.IsHandshakeComplete() {
 						t.Fatal("the session is not ready")
 					}
-					location := target.location
+					location := redirectLocation(target.location, transport)
 					if strings.HasPrefix(location, "http://hub.redirect.test") {
 						// The same host as the hub that was connected to.
 						location = "http://" + strings.TrimPrefix(fixture.server.URL, "https://") + "/taken"
@@ -217,6 +228,9 @@ func TestAClientAssignedAfterConnectFollowsNoRedirect(t *testing.T) {
 					if !errors.Is(err, ErrConnection) {
 						t.Fatalf("a redirect is a failed connection, not %v", err)
 					}
+					if !strings.Contains(err.Error(), fmt.Sprintf("status %d", status)) {
+						t.Fatalf("the error does not say what the hub answered: %v", err)
+					}
 					requireNoSecretOrTarget(t, err, transport, location, target.mark)
 					seen := hub.requests()
 					if len(seen) != 1 || !strings.Contains(seen[0], " "+fixture.server.URL+"/") {
@@ -225,9 +239,15 @@ func TestAClientAssignedAfterConnectFollowsNoRedirect(t *testing.T) {
 					if asked != 0 {
 						t.Fatalf("the swapped client's redirect policy was asked %d times", asked)
 					}
-					if transport.Healthcheck().Connected {
+					health := transport.Healthcheck()
+					if health.Connected {
 						t.Fatal("the link still counts as up after a redirect")
 					}
+					// What the health check and the connection info serialize.
+					if health.LastError != "" {
+						requireNoSecretOrTarget(t, errors.New(health.LastError), transport, location, target.mark)
+					}
+					requireNoSecretOrTarget(t, errors.New(transport.ConnectionInfo().LastError+" "), transport, location, target.mark)
 				})
 			}
 		}
@@ -246,17 +266,29 @@ func TestWithoutRedirectsLeavesTheClientAlone(t *testing.T) {
 	if scoped.CheckRedirect == nil || !errors.Is(scoped.CheckRedirect(nil, nil), http.ErrUseLastResponse) {
 		t.Fatal("the copy still follows redirects")
 	}
-	if scoped.Transport != http.DefaultClient.Transport || scoped.Jar != http.DefaultClient.Jar || scoped.Timeout != http.DefaultClient.Timeout {
-		t.Fatal("the copy does not share the client's transport, jar and timeout")
+	if through, ok := scoped.Transport.(noLocation); !ok || through.next != http.DefaultTransport {
+		t.Fatal("the copy does not send through the process-wide transport")
+	}
+	if scoped.Jar != http.DefaultClient.Jar || scoped.Timeout != http.DefaultClient.Timeout {
+		t.Fatal("the copy does not share the client's jar and timeout")
 	}
 
 	hub := &redirectingHub{status: http.StatusFound, location: "/taken"}
 	own := &http.Client{Transport: hub}
 	copied := withoutRedirects(own)
-	if copied == own || own.CheckRedirect != nil {
+	if copied == own || own.CheckRedirect != nil || own.Transport != http.RoundTripper(hub) {
 		t.Fatal("the caller's client was changed")
 	}
-	if copied.Transport != http.RoundTripper(hub) {
-		t.Fatal("the copy does not use the caller's transport")
+	if through, ok := copied.Transport.(noLocation); !ok || through.next != http.RoundTripper(hub) {
+		t.Fatal("the copy does not send through the caller's transport")
+	}
+	// The answer reaches the copy's caller without the address it named.
+	answer, err := copied.Get(redirectTestHub + "/x")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer answer.Body.Close()
+	if answer.StatusCode != http.StatusFound || answer.Header.Get("Location") != "" || len(hub.requests()) != 1 {
+		t.Fatalf("status %d, Location %q, requests %q", answer.StatusCode, answer.Header.Get("Location"), hub.requests())
 	}
 }
